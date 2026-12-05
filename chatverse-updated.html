@@ -485,6 +485,36 @@ var firebaseConfig={
 var auth=null,db=null,currentUser=null,currentProfile=null,activeChatId=null,activePeer=null,stopMessages=null;
 function usernameEmail(u){return u.toLowerCase()+"@usmanchat.app"}
 function chatKey(a,b){return [a,b].sort().join("_")}
+var signingUp=false,authReady=false,splashMinDone=false;
+async function onAuthChanged(user){
+  currentUser=user||null;
+  if(user){
+    /* Firebase has told us the saved session is valid: leave the splash straight to Chats */
+    authReady=true;decideStart();
+    try{
+      var d=await db.collection("users").doc(user.uid).get();
+      currentProfile=d.exists?d.data():{};
+      var fallback=(user.email||"").split("@")[0].toLowerCase();
+      if(!currentProfile.username && fallback){
+        var reg=await db.collection("usernames").doc(fallback).get();
+        if(reg.exists){
+          var rd=reg.data();
+          currentProfile=Object.assign({},currentProfile,{uid:user.uid,username:rd.username||fallback,usernameLower:fallback,displayName:currentProfile.displayName||rd.username||fallback});
+          await db.collection("users").doc(user.uid).set(currentProfile,{merge:true});
+        }
+      }
+    }catch(e){console.error(e);toast(firebaseError(e));}
+    if(!signingUp&&(cur==="login"||cur==="signup"||cur==="splash"))root("chats");
+    loadProfile();loadChatList();
+    if(currentProfile&&currentProfile.username&&currentUser&&currentUser.uid===user.uid)PushService.start(user.uid);
+  }else{
+    PushService.reset();
+    currentProfile=null;activeChatId=null;activePeer=null;if(stopMessages){stopMessages();stopMessages=null;}
+    authReady=true;
+    if(cur==="splash"){decideStart();}
+    else if(!signingUp&&cur!=="login"&&cur!=="signup"){root("login");} /* session ended or became invalid */
+  }
+}
 var FirebaseService={
   connected:false,
   init:function(){
@@ -492,26 +522,9 @@ var FirebaseService={
       if(!window.firebase)throw new Error("Firebase SDK could not load. Check your internet connection.");
       if(!firebase.apps.length)firebase.initializeApp(firebaseConfig);
       auth=firebase.auth();db=firebase.firestore();this.connected=true;
-      auth.onAuthStateChanged(async function(user){
-        currentUser=user||null;
-        if(user){
-          try{
-            var d=await db.collection("users").doc(user.uid).get();
-            currentProfile=d.exists?d.data():{};
-            var fallback=(user.email||"").split("@")[0].toLowerCase();
-            if(!currentProfile.username && fallback){
-              var reg=await db.collection("usernames").doc(fallback).get();
-              if(reg.exists){
-                var rd=reg.data();
-                currentProfile=Object.assign({},currentProfile,{uid:user.uid,username:rd.username||fallback,usernameLower:fallback,displayName:currentProfile.displayName||rd.username||fallback});
-                await db.collection("users").doc(user.uid).set(currentProfile,{merge:true});
-              }
-            }
-          }catch(e){console.error(e);toast(firebaseError(e));}
-          if(cur==="login"||cur==="signup"||cur==="splash")root("chats");
-          loadProfile();loadChatList();
-        }else{currentProfile=null;activeChatId=null;activePeer=null;if(stopMessages){stopMessages();stopMessages=null;}}
-      });
+      var attach=function(){auth.onAuthStateChanged(onAuthChanged)};
+      /* Keep the Firebase session on the device (no password is stored by the app) */
+      auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).then(attach,function(e){console.error(e);attach();});
       return Promise.resolve(true);
     }catch(e){this.connected=false;console.error(e);return Promise.reject(e)}
   },
@@ -519,18 +532,27 @@ var FirebaseService={
     var c=await auth.signInWithEmailAndPassword(usernameEmail(u),p);return c.user;
   },
   signUp:async function(u,e,p){
-    var key=u.toLowerCase(),reg=db.collection("usernames").doc(key);
-    var cred=await auth.createUserWithEmailAndPassword(usernameEmail(u),p);
+    signingUp=true;
     try{
-      await db.runTransaction(async function(tx){
-        var snap=await tx.get(reg);if(snap.exists)throw new Error("USERNAME_TAKEN");
-        tx.set(reg,{uid:cred.user.uid,username:u,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-        tx.set(db.collection("users").doc(cred.user.uid),{uid:cred.user.uid,username:u,usernameLower:key,displayName:u,bio:"",photo:"",createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-      });
-    }catch(err){try{await cred.user.delete()}catch(_){}throw err;}
-    return cred.user;
+      var key=u.toLowerCase(),reg=db.collection("usernames").doc(key);
+      var cred=await auth.createUserWithEmailAndPassword(usernameEmail(u),p);
+      try{
+        await db.runTransaction(async function(tx){
+          var snap=await tx.get(reg);if(snap.exists)throw new Error("USERNAME_TAKEN");
+          tx.set(reg,{uid:cred.user.uid,username:u,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+          tx.set(db.collection("users").doc(cred.user.uid),{uid:cred.user.uid,username:u,usernameLower:key,displayName:u,bio:"",photo:"",createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+        });
+      }catch(err){try{await cred.user.delete()}catch(_){}throw err;}
+      currentProfile={uid:cred.user.uid,username:u,usernameLower:key,displayName:u,bio:"",photo:""};
+      loadProfile();
+      PushService.start(cred.user.uid);
+      return cred.user;
+    }finally{signingUp=false;}
   },
-  signOut:function(){return auth.signOut()},
+  signOut:async function(){
+    try{await PushService.stop(currentUser?currentUser.uid:null)}catch(e){console.error(e)}
+    return auth.signOut();
+  },
   searchUsers:async function(q){
     if(!currentUser||!q)return [];
     var end=q.toLowerCase()+"\uf8ff";
@@ -573,7 +595,9 @@ var FirebaseService={
     if(!currentUser||!activeChatId||!activePeer)throw new Error("NO_CHAT");
     if(files&&files.length)throw new Error("TEXT_ONLY_FOR_NOW");
     await db.collection("chats").doc(activeChatId).set({participants:[currentUser.uid,activePeer.uid].sort(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
-    await db.collection("chats").doc(activeChatId).collection("messages").add({text:text,senderId:currentUser.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+    var cid=activeChatId;
+    var mref=await db.collection("chats").doc(cid).collection("messages").add({text:text,senderId:currentUser.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+    PushService.notify(cid,mref.id).catch(function(e){console.error("push notify failed",e)});
   },
   changePassword:function(a,b){
     var cred=firebase.auth.EmailAuthProvider.credential(currentUser.email,a);
@@ -581,6 +605,118 @@ var FirebaseService={
   },
   createGroup:function(){return Promise.reject(new Error("GROUPS_NOT_ENABLED_YET"))}
 };
+/* ===== Push notifications (Firebase Cloud Messaging through Capacitor) ===== */
+var NOTIFY_ENDPOINT="%%NOTIFY_ENDPOINT%%";
+var PushService=(function(){
+  var started=null,listenersAdded=false,deniedUid=null,seen={};
+  function cap(){return window.Capacitor||null}
+  function native(){var c=cap();return !!(c&&c.isNativePlatform&&c.isNativePlatform())}
+  function plugin(){
+    var c=cap();if(!c)return null;
+    if(c.Plugins&&c.Plugins.PushNotifications)return c.Plugins.PushNotifications;
+    return c.registerPlugin?c.registerPlugin("PushNotifications"):null;
+  }
+  function withTimeout(p,ms){return Promise.race([p,new Promise(function(r){setTimeout(r,ms)})])}
+  async function sha256Hex(t){
+    var buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));
+    return Array.prototype.map.call(new Uint8Array(buf),function(b){return ("0"+b.toString(16)).slice(-2)}).join("");
+  }
+  function idKey(uid){return "cv_fcm_id_"+uid}
+  async function saveToken(uid,token){
+    var id=await sha256Hex(token);
+    var col=db.collection("users").doc(uid).collection("fcmTokens");
+    await col.doc(id).set({token:token,platform:"android",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+    var old=null;try{old=localStorage.getItem(idKey(uid))}catch(e){}
+    if(old&&old!==id){try{await col.doc(old).delete()}catch(e){}}  /* token refreshed: remove the old one */
+    try{localStorage.setItem(idKey(uid),id)}catch(e){}
+  }
+  async function openFromPush(data){
+    try{
+      if(!data||!data.chatId||!data.senderId||!currentUser)return;
+      if(chatKey(currentUser.uid,data.senderId)!==data.chatId)return; /* only chats of the signed-in user */
+      var d=await db.collection("users").doc(data.senderId).get();
+      if(!d.exists)return;
+      if(cur==="splash"||cur==="login"||cur==="signup")root("chats");
+      FirebaseService.openChat(d.data());
+    }catch(e){console.error(e)}
+  }
+  async function addListeners(P){
+    if(listenersAdded)return;listenersAdded=true;
+    await P.addListener("registration",function(t){
+      if(!started||!currentUser||currentUser.uid!==started||!t||!t.value)return;
+      saveToken(started,t.value).catch(function(e){console.error("save token failed",e)});
+    });
+    await P.addListener("registrationError",function(e){console.error("push registration error",e);toast("Could not set up notifications on this device.")});
+    await P.addListener("pushNotificationReceived",function(n){
+      var d=(n&&n.data)||{};
+      if(d.messageId){if(seen[d.messageId])return;seen[d.messageId]=1}
+      if(cur==="chat"&&d.chatId&&d.chatId===activeChatId)return; /* already looking at this chat */
+      toast((n.title||"New message")+": "+(n.body||""));
+      if(cur==="chats")loadChatList();
+    });
+    await P.addListener("pushNotificationActionPerformed",function(a){
+      var d=(a&&a.notification&&a.notification.data)||{};
+      openFromPush(d);
+    });
+  }
+  async function register(P){
+    await P.register();
+  }
+  function recheck(){
+    /* If the user enabled notifications later from Android settings, register without asking again */
+    if(!native()||!started||deniedUid!==started)return;
+    var P=plugin();if(!P)return;
+    P.checkPermissions().then(function(r){
+      if(r.receive==="granted"){deniedUid=null;return register(P)}
+    }).catch(function(e){console.error(e)});
+  }
+  document.addEventListener("visibilitychange",function(){if(!document.hidden)recheck()});
+  return {
+    start:async function(uid){
+      if(!native()||!uid||started===uid)return;
+      var P=plugin();if(!P)return;
+      started=uid;
+      try{
+        await addListeners(P);
+        try{await P.createChannel({id:"messages",name:"Messages",description:"New message notifications",importance:4,visibility:1,vibration:true})}catch(e){}
+        var perm=await P.checkPermissions(),st=perm.receive;
+        if(st==="prompt"||st==="prompt-with-rationale"){perm=await P.requestPermissions();st=perm.receive}
+        if(st!=="granted"){
+          deniedUid=uid;
+          toast("Notifications are off. You can turn them on in Android Settings.");
+          return;
+        }
+        deniedUid=null;
+        await register(P);
+      }catch(e){console.error("push start failed",e);started=null}
+    },
+    reset:function(){started=null;deniedUid=null},
+    stop:async function(uid){
+      var wasStarted=started;started=null;deniedUid=null;
+      if(!native()||!uid||!wasStarted)return;
+      var P=plugin();
+      var id=null;try{id=localStorage.getItem(idKey(uid))}catch(e){}
+      if(id){
+        try{await withTimeout(db.collection("users").doc(uid).collection("fcmTokens").doc(id).delete(),4000)}catch(e){console.error(e)}
+        try{localStorage.removeItem(idKey(uid))}catch(e){}
+      }
+      if(P){
+        try{await withTimeout(P.removeAllDeliveredNotifications(),2000)}catch(e){}
+        try{await withTimeout(P.unregister(),4000)}catch(e){}   /* deletes this device's FCM token */
+      }
+    },
+    notify:async function(chatId,messageId){
+      if(!currentUser||!chatId||!messageId)return;
+      if(NOTIFY_ENDPOINT.indexOf("https://")!==0)return; /* push backend not configured in this build */
+      for(var attempt=0;attempt<2;attempt++){
+        var tok=await currentUser.getIdToken();
+        var r=await fetch(NOTIFY_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+tok},body:JSON.stringify({chatId:chatId,messageId:messageId})});
+        if(r.status<500)return;
+        await new Promise(function(res){setTimeout(res,3000)});
+      }
+    }
+  };
+})();
 function firebaseError(e){
   var c=e&&e.code||"";
   if(e&&e.message==="USERNAME_TAKEN")return "This username is already taken.";
@@ -631,6 +767,15 @@ function back(){
   show(p||"chats");
 }
 function root(id){hist.length=0;show(id)}
+/* Splash waits for Firebase Auth, then opens Chats (valid session) or Login */
+function decideStart(){
+  if(cur!=="splash"||!authReady||!splashMinDone)return;
+  root(currentUser?"chats":"login");
+}
+function scheduleStart(ms){
+  clearTimeout(splashTimer);splashMinDone=false;
+  splashTimer=setTimeout(function(){splashMinDone=true;decideStart()},ms);
+}
 window.addEventListener("popstate",function(){if(hist.length){back()}});
 
 /* ===== Bottom sheet ===== */
@@ -656,7 +801,7 @@ var SCREENS=[
 function openPreview(){
   openSheet("Preview screens",SCREENS.map(function(s){return {icon:s.icon,label:s.label,fn:function(){
     clearTimeout(splashTimer);hist.length=0;show(s.id);
-    if(s.id==="splash"){splashTimer=setTimeout(function(){if(cur==="splash")show("login")},2200)}
+    if(s.id==="splash"){scheduleStart(1500)}
   }}}));
 }
 
@@ -682,7 +827,9 @@ document.addEventListener("click",function(e){
 });
 
 /* ===== Splash -> Login ===== */
-splashTimer=setTimeout(function(){if(cur==="splash")show("login")},2200);
+scheduleStart(1500);
+/* Safety net: if Firebase never answers, do not stay on the splash forever (a late valid session still opens Chats) */
+setTimeout(function(){if(cur==="splash"&&!authReady){authReady=true;decideStart()}},10000);
 
 /* ===== Login ===== */
 $("#loginForm").addEventListener("submit",function(e){
@@ -853,7 +1000,7 @@ icons(document);
 loadProfile();
 var st=store("uc_settings")||{};
 $$(".sw[data-k]").forEach(function(s){var k=s.getAttribute("data-k");if(k in st)s.classList.toggle("on",st[k])});
-FirebaseService.init().catch(function(e){console.error(e);toast("Firebase SDK failed to start. Check internet connection.")});
+FirebaseService.init().catch(function(e){console.error(e);authReady=true;decideStart();toast("Firebase SDK failed to start. Check internet connection.")});
 })();
 </script>
 </body>
