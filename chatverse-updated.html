@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f7a1c">
+<title>ChatVerse</title>
+<style>
+:root{
+  --g:#1aa32a;--g2:#22b533;--gd:#0b6e1a;--gh:#0f7a1c;--gl:#e8f7ea;--bd:#dfe6e0;
+  --tx:#14201a;--mu:#6b7a70;--bg:#f4f7f4;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden}
+body{
+  font-family:"Poppins","Segoe UI",Roboto,system-ui,-apple-system,Arial,sans-serif;
+  color:var(--tx);background:radial-gradient(circle at 50% 30%,#0b3d14,#020d05 75%);
+  display:flex;align-items:center;justify-content:center;
+}
+button{font-family:inherit;cursor:pointer;border:0;background:none;color:inherit}
+input,textarea{font-family:inherit;color:inherit}
+#app{position:relative;width:100%;height:100dvh;max-width:430px;overflow:hidden;background:#fff}
+@media(min-width:520px){
+  #app{height:min(100dvh - 24px,860px);border-radius:34px;box-shadow:0 0 0 2px #1fcf3a55,0 0 40px #1fcf3a44}
+}
+.screen{position:absolute;inset:0;display:none;flex-direction:column;background:#fff;overflow:hidden}
+.screen.active{display:flex;animation:fade .25s ease}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* icons */
+.ic{display:inline-flex;width:22px;height:22px;flex:none}
+.ic svg{width:100%;height:100%;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.logo{display:block}
+
+/* ---------- Splash ---------- */
+#splash{align-items:center;justify-content:center;text-align:center;color:#fff;
+  background:radial-gradient(circle at 50% 38%,#0f5a1c 0%,#06240c 45%,#010a03 100%)}
+#splash .logo{width:150px;height:162px;filter:drop-shadow(0 0 22px #2cff4acc)}
+.brand{font-size:36px;font-weight:800;letter-spacing:-.5px;line-height:1.1}
+.brand span{color:var(--g)}
+#splash .brand{color:#fff;margin-top:14px;font-size:40px}
+#splash .brand span{color:#2fe34a}
+.tag{margin-top:8px;font-size:16px;font-weight:500;letter-spacing:.3px}
+.spin{width:44px;height:44px;border-radius:50%;border:3px solid #1fd13a33;border-top-color:#2fe34a;animation:rot 1s linear infinite;margin:70px auto 12px}
+@keyframes rot{to{transform:rotate(360deg)}}
+#splash small{font-size:15px;font-weight:600}
+.wave{position:absolute;left:0;right:0;bottom:0;width:100%;height:110px;pointer-events:none}
+
+/* ---------- Auth ---------- */
+.auth{overflow-y:auto;padding:34px 26px 130px;text-align:center}
+.auth .logo{width:92px;height:100px;margin:0 auto}
+.auth .brand{margin-top:8px}
+.auth h3{font-size:21px;font-weight:700;margin-top:22px}
+.auth p.sub{color:var(--mu);font-size:14px;margin-top:2px}
+.form{margin-top:20px;display:flex;flex-direction:column;gap:12px;text-align:left}
+.field{display:flex;align-items:center;gap:10px;height:52px;padding:0 14px;border:1.5px solid var(--bd);border-radius:16px;background:#f6f8f6;color:var(--mu);transition:.2s}
+.field:focus-within{border-color:var(--g);background:#fff;box-shadow:0 0 0 3px #1aa32a22}
+.field input{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:16px;color:var(--tx)}
+.field input::placeholder{color:#7d8a82}
+.eye{display:flex;color:#444}
+.btn{height:52px;border-radius:26px;background:linear-gradient(180deg,var(--g2),#118a22);color:#fff;font-weight:700;font-size:17px;box-shadow:0 6px 14px #1aa32a44;width:100%;display:flex;align-items:center;justify-content:center;gap:8px}
+.btn:active{transform:scale(.98)}
+.btn.outline{background:#fff;color:var(--gd);border:1.5px solid var(--g);box-shadow:none}
+.or{display:flex;align-items:center;gap:12px;color:#444;font-size:14px;margin:6px 0}
+.or:before,.or:after{content:"";flex:1;height:1px;background:#cfd6d1}
+.alt{font-size:14px;color:#333;margin-top:6px;text-align:center}
+.alt a{color:var(--g);font-weight:700;cursor:pointer;text-decoration:none}
+.err{color:#c62828;font-size:13px;min-height:18px;text-align:center}
+.devlink{margin-top:14px;font-size:12px;color:var(--mu);text-decoration:underline;cursor:pointer;display:inline-block}
+
+/* ---------- Headers ---------- */
+.hdr{flex:none;display:flex;align-items:center;gap:10px;padding:16px 14px 20px;color:#fff;
+  background:linear-gradient(180deg,var(--gh),#128f26);position:relative;z-index:2}
+.hdr h2{flex:1;font-size:21px;font-weight:700;text-align:center}
+.hdr h2.left{text-align:left}
+.ib{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:inherit}
+.ib:active{background:#ffffff25}
+.ib .ic{width:24px;height:24px}
+.sheet{flex:1;min-height:0;position:relative;background:#fff;border-radius:26px 26px 0 0;margin-top:-14px;z-index:3;display:flex;flex-direction:column;overflow:hidden}
+
+/* ---------- Chats ---------- */
+.tabs{flex:none;display:flex;gap:6px;margin:12px 14px 4px;padding:5px;background:#eef3ef;border-radius:24px}
+.tabs button{flex:1;height:36px;border-radius:20px;font-weight:600;font-size:14.5px;color:#27312b}
+.tabs button.on{background:linear-gradient(180deg,var(--g2),#139226);color:#fff}
+.panels{flex:1;min-height:0;overflow-y:auto}
+.panel{display:none;min-height:100%}
+.panel.active{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch}
+.panel > .row{flex:0 0 auto;min-height:68px;width:100%;}
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px 34px 90px;gap:10px}
+.empty .badge{width:104px;height:104px;border-radius:50%;background:radial-gradient(circle,#d9f5de,#effaf1);display:flex;align-items:center;justify-content:center;color:var(--g);margin-bottom:8px;box-shadow:0 0 0 10px #1aa32a12}
+.empty .badge .ic{width:48px;height:48px}
+.empty h4{font-size:19px;font-weight:700}
+.empty p{font-size:14px;color:var(--mu);line-height:1.5;max-width:260px}
+.empty .btn{width:auto;padding:0 28px;height:46px;margin-top:10px;font-size:15px}
+.fab{position:absolute;right:18px;bottom:16px;width:56px;height:56px;border-radius:50%;background:linear-gradient(180deg,#27c23a,#12902a);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 18px #1aa32a66;z-index:4}
+.fab .ic{width:26px;height:26px}
+.bnav{flex:none;display:flex;background:#fff;border-top:1px solid #edf1ee;padding:8px 6px calc(8px + env(safe-area-inset-bottom));z-index:5}
+.bnav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;font-weight:600;color:#7a867f}
+.bnav button.on{color:var(--g)}
+.bnav .ic{width:26px;height:26px}
+
+/* ---------- User search ---------- */
+.sbar{flex:1;display:flex;align-items:center;gap:8px;background:#ffffff26;border-radius:22px;padding:0 14px;height:42px}
+.sbar input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:#fff;font-size:16px}
+.sbar input::placeholder{color:#e3f6e6}
+
+/* ---------- Conversation ---------- */
+#chat .hdr{padding:12px 10px 16px}
+.av{width:44px;height:44px;border-radius:50%;background:#d9f5de;color:var(--g);display:flex;align-items:center;justify-content:center;flex:none;overflow:hidden}
+.av img{width:100%;height:100%;object-fit:cover}
+.hinfo{flex:1;min-width:0;line-height:1.25}
+.hinfo b{display:block;font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hinfo small{font-size:12.5px;opacity:.9}
+.wall{flex:1;min-height:0;overflow-y:auto;margin-top:-14px;border-radius:24px 24px 0 0;position:relative;z-index:3;
+  background-color:#efe8dc;background-image:radial-gradient(#d8cdb9 1.2px,transparent 1.3px);background-size:22px 22px;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start}
+.wall .empty{padding-bottom:30px}
+.msg-row{display:flex;flex:0 0 auto;width:100%;align-items:flex-end;padding:4px 12px;}
+.msg-row.mine{justify-content:flex-end}
+.msg-row.theirs{justify-content:flex-start}
+.msg-bubble{display:block;flex:0 1 auto;width:fit-content;max-width:82%;min-width:56px;height:auto;min-height:0;padding:9px 12px;border-radius:16px;overflow-wrap:anywhere;white-space:pre-wrap;box-shadow:0 1px 2px #0002;}
+.msg-bubble.mine{background:#d9f5de;border-top-right-radius:5px}
+.msg-bubble.theirs{background:#fff;border-top-left-radius:5px}
+.msg-time{display:block;text-align:right;color:#68766d;font-size:10px;margin-top:4px}
+.wall .empty .badge{background:#fffdf7;box-shadow:0 0 0 10px #ffffff66}
+.pending{display:none;flex-wrap:wrap;gap:6px;padding:8px 12px 0;background:#f7f5ef}
+.pending.has{display:flex}
+.chip{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid var(--bd);border-radius:16px;padding:5px 6px 5px 10px;font-size:12.5px;max-width:100%}
+.chip span{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip button{display:flex;color:#777}
+.chip .ic{width:16px;height:16px}
+.emojis{display:none;gap:4px;padding:8px 12px;background:#f7f5ef;overflow-x:auto}
+.emojis.open{display:flex}
+.emojis button{font-size:24px;padding:2px 6px}
+.attach{display:none;padding:10px 12px;background:#f7f5ef;gap:10px;justify-content:space-around}
+.attach.open{display:flex}
+.attach label,.attach button{flex:1;background:#fff;border-radius:16px;padding:12px 4px 8px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12.5px;font-weight:500;box-shadow:0 2px 6px #0000001a;cursor:pointer}
+.attach .ic{width:30px;height:30px}
+.attach input{display:none}
+.composer{flex:none;display:flex;align-items:center;gap:8px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:#f7f5ef}
+.cbox{flex:1;display:flex;align-items:center;gap:6px;background:#fff;border-radius:26px;padding:0 10px;height:48px;box-shadow:0 1px 4px #0000001a;color:#6a6a6a}
+.cbox input{flex:1;min-width:0;border:0;outline:0;font-size:16px;background:transparent;color:var(--tx)}
+.cbox button{display:flex;padding:4px}
+.send{width:48px;height:48px;border-radius:50%;background:linear-gradient(180deg,#27c23a,#12902a);color:#fff;display:flex;align-items:center;justify-content:center;flex:none}
+
+/* ---------- Group ---------- */
+.ghead{flex:none;color:#fff;text-align:center;padding:12px 12px 56px;background:linear-gradient(180deg,#042a0c,#0d6a1d);position:relative}
+.ghead .top{display:flex;justify-content:space-between}
+.gicon{width:112px;height:112px;border-radius:50%;margin:0 auto;border:4px solid #2fe34a;background:#05200b;display:flex;align-items:center;justify-content:center;color:#2fe34a;box-shadow:0 0 22px #2fe34a99}
+.gicon .ic{width:54px;height:54px}
+.ghead h3{margin-top:10px;font-size:22px;font-weight:700}
+.ghead small{font-size:13.5px;opacity:.9}
+.gsheet{flex:1;min-height:0;overflow-y:auto;background:#fff;border-radius:26px 26px 0 0;margin-top:-30px;position:relative;z-index:3;padding:14px 14px 20px}
+.acts{display:flex;justify-content:space-around;padding:4px 0 12px}
+.acts button{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#333}
+.acts i.c{width:56px;height:56px;border-radius:50%;background:var(--gl);color:var(--g);display:flex;align-items:center;justify-content:center}
+.acts .ic{width:26px;height:26px}
+.card{background:#fff;border:1px solid #edf1ee;border-radius:18px;box-shadow:0 2px 10px #0000000d;margin-top:10px;overflow:hidden}
+.row{display:flex;align-items:center;gap:14px;padding:14px 16px;font-size:16px;font-weight:500;width:100%;text-align:left;border-bottom:1px solid #f0f3f1}
+.row:last-child{border-bottom:0}
+.row .ic{color:var(--g);width:24px;height:24px}
+.row .grow{flex:1;min-width:0}
+.row .val{color:var(--mu);font-size:14.5px;font-weight:500}
+.row .chev{color:#8a958e;width:18px;height:18px}
+.desc{padding:12px 16px}
+.desc b{display:block;font-size:16px}
+.desc span{font-size:14px;color:var(--mu)}
+.desc textarea{width:100%;border:1.5px solid var(--bd);border-radius:12px;padding:8px 10px;font-size:15px;margin-top:6px;resize:none;outline:0;display:none}
+.leave{margin-top:14px;width:100%;height:52px;border-radius:18px;background:#fdeaea;color:#d32020;font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px;border:1px solid #f6cfcf}
+.sw{width:50px;height:28px;border-radius:14px;background:#c9d1cb;position:relative;flex:none;transition:.2s}
+.sw:after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 3px #0003}
+.sw.on{background:var(--g)}
+.sw.on:after{left:25px}
+
+/* ---------- Profile ---------- */
+#profile,#settings,#sdetail{background:#f1f5f2}
+.maker-credit{text-align:center;color:#168b27;font-size:13px;font-weight:700;letter-spacing:.35px;padding:12px 0 2px;flex:none}
+.pbody{flex:1;min-height:0;overflow-y:auto;margin-top:-14px;background:#fff;border-radius:26px 26px 0 0;position:relative;z-index:3;padding:0 14px 20px;display:flex;flex-direction:column}
+.pavwrap{position:relative;width:128px;height:128px;margin:-2px auto 0;margin-top:20px}
+.pav{width:128px;height:128px;border-radius:50%;background:#d9f5de;color:var(--g);display:flex;align-items:center;justify-content:center;overflow:hidden;border:4px solid #fff;box-shadow:0 4px 14px #0002}
+.pav img{width:100%;height:100%;object-fit:cover}
+.pav .ic{width:60px;height:60px}
+.cam{position:absolute;right:0;bottom:4px;width:38px;height:38px;border-radius:50%;background:var(--g);color:#fff;border:3px solid #fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.cam .ic{width:18px;height:18px}
+.cam input{display:none}
+.pname{text-align:center;font-size:24px;font-weight:800;margin-top:10px}
+.puser{text-align:center;color:var(--mu);font-size:14px}
+.pbio{text-align:center;font-size:14.5px;margin-top:6px;color:#2a3a30}
+.editbtn{align-self:center;margin-top:12px;padding:8px 22px;border-radius:20px;background:var(--gl);color:var(--gd);font-weight:700;font-size:14px}
+.editform{display:none;flex-direction:column;gap:10px;margin-top:14px}
+.editform.open{display:flex}
+.editform .btn{height:46px;font-size:15px}
+.logout{margin:16px 0 0;flex:none}
+
+/* ---------- Settings ---------- */
+.about{margin-top:14px;border-radius:22px;padding:16px;display:flex;align-items:center;gap:14px;background:linear-gradient(135deg,#eaf9ec,#f8fdf8);border:1px solid #d7efdb;position:relative;overflow:hidden}
+.about .logo{width:64px;height:70px;flex:none}
+.about b{font-size:20px;display:block}
+.about span{color:var(--mu);font-size:14px;display:block}
+.about small{font-size:12px;color:#444;display:block;margin-top:6px}
+.note{font-size:13.5px;color:var(--mu);line-height:1.55;padding:14px 16px}
+
+/* ---------- Overlays ---------- */
+#toast{position:absolute;left:50%;bottom:90px;transform:translate(-50%,20px);background:#10261a;color:#fff;padding:11px 18px;border-radius:22px;font-size:14px;max-width:86%;text-align:center;opacity:0;pointer-events:none;transition:.25s;z-index:99}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#sheetBg{position:absolute;inset:0;background:#0007;display:none;align-items:flex-end;z-index:90}
+#sheetBg.open{display:flex}
+#sheetBody{width:100%;background:#fff;border-radius:24px 24px 0 0;padding:10px 10px 24px;max-height:80%;overflow-y:auto;animation:up .25s ease}
+@keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+#sheetBody h5{font-size:15px;color:var(--mu);padding:8px 12px;font-weight:600}
+#sheetBody .row{border-radius:12px;border-bottom:0}
+#sheetBody .row:active{background:var(--gl)}
+</style>
+</head>
+<body>
+
+<!-- Logo symbol (original ChatVerse mark) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fe05a"/><stop offset="1" stop-color="#0f8f26"/></linearGradient>
+  </defs>
+  <symbol id="logo" viewBox="0 0 120 130">
+    <path d="M22 46a26 26 0 0 1 26-26h34a26 26 0 0 1 26 26v22a26 26 0 0 1-26 26H58L34 116V94a26 26 0 0 1-12-26z" fill="url(#lg)" stroke="#bff5c8" stroke-width="3"/>
+    <circle cx="48" cy="58" r="7.5" fill="#fff"/><circle cx="76" cy="58" r="7.5" fill="#fff"/>
+    <path d="M26 24l4-18 14 11 10-15 10 15 14-11 4 18z" fill="#fff" stroke="#16a02b" stroke-width="3" stroke-linejoin="round" transform="translate(4 2)"/>
+  </symbol>
+</svg>
+
+<div id="app">
+
+<!-- 1. SPLASH -->
+<section class="screen active" id="splash">
+  <svg class="logo"><use href="#logo"/></svg>
+  <h1 class="brand">Usman <span>Chat</span></h1>
+  <div class="tag">Connect • Chat</div>
+  <div class="spin"></div>
+  <small>Loading...</small>
+  <svg class="wave" viewBox="0 0 400 110" preserveAspectRatio="none"><path d="M0 60C100 10 230 110 400 30V110H0z" fill="#2fe34a" opacity=".35"/><path d="M0 85C120 40 270 120 400 65V110H0z" fill="#1aa32a"/></svg>
+</section>
+
+<!-- 2. LOGIN -->
+<section class="screen" id="login">
+  <div class="auth">
+    <svg class="logo"><use href="#logo"/></svg>
+    <h1 class="brand">Usman <span>Chat</span></h1>
+    <h3>Welcome Back!</h3>
+    <p class="sub">Login to continue</p>
+    <form class="form" id="loginForm" novalidate>
+      <label class="field"><i class="ic" data-i="user"></i><input id="lUser" type="text" placeholder="Username" autocomplete="username" autocapitalize="none"></label>
+      <label class="field"><i class="ic" data-i="lock"></i><input id="lPass" type="password" placeholder="Password" autocomplete="current-password"><button type="button" class="eye" data-eye="lPass"><i class="ic" data-i="eyeoff"></i></button></label>
+      <div class="err" id="lErr"></div>
+      <button class="btn" type="submit">Login</button>
+    </form>
+    <div class="or" style="margin-top:14px">OR</div>
+    <div class="alt">Don't have an account? <a data-go="signup">Sign Up</a></div>
+    
+  </div>
+  <svg class="wave" viewBox="0 0 400 110" preserveAspectRatio="none"><path d="M0 60C100 10 230 110 400 30V110H0z" fill="#35c24a" opacity=".3"/><path d="M0 85C120 40 270 120 400 65V110H0z" fill="#1aa32a"/></svg>
+</section>
+
+<!-- 3. CREATE ACCOUNT -->
+<section class="screen" id="signup">
+  <div class="auth">
+    <svg class="logo"><use href="#logo"/></svg>
+    <h1 class="brand">Usman <span>Chat</span></h1>
+    <h3>Create Account</h3>
+    <p class="sub">Join our community</p>
+    <form class="form" id="signupForm" novalidate>
+      <label class="field"><i class="ic" data-i="user"></i><input id="sUser" type="text" placeholder="Username" autocomplete="username" autocapitalize="none"></label>
+      <label class="field"><i class="ic" data-i="mail"></i><input id="sMail" type="email" placeholder="Email (Optional)" autocomplete="email"></label>
+      <label class="field"><i class="ic" data-i="lock"></i><input id="sPass" type="password" placeholder="Password" autocomplete="new-password"><button type="button" class="eye" data-eye="sPass"><i class="ic" data-i="eyeoff"></i></button></label>
+      <label class="field"><i class="ic" data-i="lock"></i><input id="sPass2" type="password" placeholder="Confirm Password" autocomplete="new-password"><button type="button" class="eye" data-eye="sPass2"><i class="ic" data-i="eyeoff"></i></button></label>
+      <div class="err" id="sErr"></div>
+      <button class="btn" type="submit">Sign Up</button>
+    </form>
+    <div class="alt" style="margin-top:14px">Already have an account? <a data-go="login">Login</a></div>
+    
+  </div>
+  <svg class="wave" viewBox="0 0 400 110" preserveAspectRatio="none"><path d="M0 60C100 10 230 110 400 30V110H0z" fill="#35c24a" opacity=".3"/><path d="M0 85C120 40 270 120 400 65V110H0z" fill="#1aa32a"/></svg>
+</section>
+
+<!-- 4. CHATS -->
+<section class="screen" id="chats">
+  <header class="hdr">
+    <button class="ib" id="btnMenu" aria-label="Menu"><i class="ic" data-i="menu"></i></button>
+    <h2>ChatVerse</h2>
+    <button class="ib" data-go="usersearch" aria-label="Search"><i class="ic" data-i="search"></i></button>
+  </header>
+  <div class="sheet">
+    <div class="tabs" id="tabs">
+      <button class="on" data-tab="chats">Chats</button>
+      <button data-tab="contacts">Contacts</button>
+    </div>
+    <div class="panels">
+      <div class="panel active" id="p-chats"><div class="empty">
+        <div class="badge"><i class="ic" data-i="chat"></i></div>
+        <h4>No chats yet</h4><p>Your conversations will appear here. Search for a username to start chatting.</p>
+        <button class="btn" data-go="usersearch">Find Users</button></div></div>
+      <div class="panel" id="p-contacts"><div class="empty">
+        <div class="badge"><i class="ic" data-i="users"></i></div>
+        <h4>No contacts saved</h4><p>Search a registered username and add that person to your contacts.</p>
+        <button class="btn" data-go="usersearch">Find Contacts</button></div></div>
+    </div>
+    <button class="fab" data-go="usersearch" aria-label="New chat"><i class="ic" data-i="edit"></i></button>
+  </div>
+  <nav class="bnav">
+    <button class="on" data-nav="chats"><i class="ic" data-i="home"></i>Chats</button>
+    <button data-nav="contacts"><i class="ic" data-i="users"></i>Contacts</button>
+    <button data-nav="profile"><i class="ic" data-i="user"></i>Profile</button>
+  </nav>
+</section>
+
+<!-- User search -->
+<section class="screen" id="usersearch">
+  <header class="hdr">
+    <button class="ib" data-back aria-label="Back"><i class="ic" data-i="back"></i></button>
+    <div class="sbar"><i class="ic" data-i="search"></i><input id="uq" type="text" placeholder="Search by username" autocapitalize="none"></div>
+  </header>
+  <div class="sheet"><div class="panels"><div class="empty" id="uresults"></div></div></div>
+</section>
+
+<!-- 5. CONVERSATION -->
+<section class="screen" id="chat">
+  <header class="hdr">
+    <button class="ib" data-back aria-label="Back"><i class="ic" data-i="back"></i></button>
+    <div class="av"><i class="ic" data-i="user"></i></div>
+    <div class="hinfo"><b>New Conversation</b><small>No contact selected</small></div>
+    <button class="ib" id="chatMore" aria-label="More"><i class="ic" data-i="dots"></i></button>
+  </header>
+  <div class="wall"><div class="empty">
+    <div class="badge"><i class="ic" data-i="chat"></i></div>
+    <h4>No messages yet</h4><p>Messages you send and receive will appear here.</p></div></div>
+  <div class="emojis" id="emojis"></div>
+  <div class="composer">
+    <div class="cbox">
+      <button type="button" id="btnEmoji" aria-label="Emoji"><i class="ic" data-i="smile"></i></button>
+      <input id="msg" type="text" placeholder="Type a message...">
+
+    </div>
+    <button class="send" id="btnSend" aria-label="Send"><i class="ic" data-i="send"></i></button>
+  </div>
+</section>
+
+<!-- 7. MY PROFILE -->
+<section class="screen" id="profile">
+  <header class="hdr">
+    <button class="ib" data-back aria-label="Back"><i class="ic" data-i="back"></i></button>
+    <h2>My Profile</h2>
+    <button class="ib" data-go="settings" aria-label="Settings"><i class="ic" data-i="gear"></i></button>
+  </header>
+  <div class="pbody">
+    <div class="maker-credit">Made by Usman</div>
+    <div class="pavwrap">
+      <div class="pav" id="pAv"><i class="ic" data-i="user"></i></div>
+      <label class="cam" aria-label="Change photo"><i class="ic" data-i="camera"></i><input type="file" accept="image/*" id="pPhoto"></label>
+    </div>
+    <div class="pname" id="pName">Your Name</div>
+    <div class="puser" id="pUser">@username</div>
+    <div class="pbio" id="pBio">Add a short bio</div>
+    <button class="editbtn" id="btnEdit">Edit Profile</button>
+    <div class="editform" id="editForm">
+      <label class="field"><i class="ic" data-i="user"></i><input id="eName" type="text" maxlength="40" placeholder="Display name"></label>
+      <label class="field"><i class="ic" data-i="user"></i><input id="eUser" type="text" maxlength="30" placeholder="Username" autocapitalize="none" disabled></label>
+      <label class="field"><i class="ic" data-i="edit"></i><input id="eBio" type="text" maxlength="80" placeholder="Short bio"></label>
+      <button class="btn" id="btnSave">Save Changes</button>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="row"><i class="ic" data-i="bell"></i><span class="grow">Online Status</span><span class="sw on" data-k="online"></span></div>
+      <button class="row" data-detail="privacy"><i class="ic" data-i="lock"></i><span class="grow">Privacy</span><i class="ic chev" data-i="chev"></i></button>
+      <button class="row" data-detail="changepw"><i class="ic" data-i="lock"></i><span class="grow">Change Password</span><i class="ic chev" data-i="chev"></i></button>
+      <button class="row" data-detail="about"><i class="ic" data-i="info"></i><span class="grow">About ChatVerse</span><i class="ic chev" data-i="chev"></i></button>
+    </div>
+    <button class="btn logout" id="btnLogout"><i class="ic" data-i="logout"></i>Logout</button>
+  </div>
+</section>
+
+<!-- 8. SETTINGS -->
+<section class="screen" id="settings">
+  <header class="hdr">
+    <button class="ib" data-back aria-label="Back"><i class="ic" data-i="back"></i></button>
+    <h2>Settings</h2>
+    <span style="width:40px"></span>
+  </header>
+  <div class="pbody" style="padding-top:14px">
+    <div class="card" style="margin-top:0">
+      <button class="row" data-detail="account"><i class="ic" data-i="user"></i><span class="grow">Account</span><i class="ic chev" data-i="chev"></i></button>
+      <button class="row" data-detail="privacy"><i class="ic" data-i="shield"></i><span class="grow">Privacy &amp; Security</span><i class="ic chev" data-i="chev"></i></button>
+      <button class="row" data-detail="notifications"><i class="ic" data-i="bell"></i><span class="grow">Notifications</span><i class="ic chev" data-i="chev"></i></button>
+      <button class="row" data-detail="chatset"><i class="ic" data-i="chat"></i><span class="grow">Chat Settings</span><i class="ic chev" data-i="chev"></i></button>
+      <button class="row" data-detail="storage"><i class="ic" data-i="pie"></i><span class="grow">Storage &amp; Data</span><i class="ic chev" data-i="chev"></i></button>
+      <button class="row" data-detail="help"><i class="ic" data-i="help"></i><span class="grow">Help &amp; Support</span><i class="ic chev" data-i="chev"></i></button>
+      <button class="row" data-detail="about"><i class="ic" data-i="info"></i><span class="grow">About ChatVerse</span><i class="ic chev" data-i="chev"></i></button>
+    </div>
+    <div class="about">
+      <svg class="logo"><use href="#logo"/></svg>
+      <div><b>ChatVerse</b><span>Version 1.0.0</span><small>Made with ❤️ for users</small></div>
+    </div>
+  </div>
+</section>
+
+<!-- Settings detail -->
+<section class="screen" id="sdetail">
+  <header class="hdr">
+    <button class="ib" data-back aria-label="Back"><i class="ic" data-i="back"></i></button>
+    <h2 id="sdTitle">Details</h2>
+    <span style="width:40px"></span>
+  </header>
+  <div class="pbody" style="padding-top:14px" id="sdBody"></div>
+</section>
+
+<div id="sheetBg"><div id="sheetBody"></div></div>
+<div id="toast"></div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script>
+(function(){
+"use strict";
+
+/* ===== Helpers ===== */
+var $=function(s,r){return (r||document).querySelector(s)};
+var $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+function store(k,v){try{if(v===undefined){return JSON.parse(localStorage.getItem(k))}localStorage.setItem(k,JSON.stringify(v))}catch(e){return null}}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+
+/* ===== Icons ===== */
+var ICONS={
+menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+back:'<path d="M15 5l-7 7 7 7"/>',
+chev:'<path d="M9 5l7 7-7 7"/>',
+user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
+lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
+eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+eyeoff:'<path d="M3 3l18 18"/><path d="M10.6 6.1A9.8 9.8 0 0112 5c6 0 10 7 10 7a17 17 0 01-3.2 4M6.5 7.5A17 17 0 002 12s4 7 10 7a9.6 9.6 0 004-.9"/>',
+mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+users:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14.5c3 0 5 1.6 5 4.5"/>',
+home:'<path d="M3 11l9-8 9 8v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/>',
+chat:'<path d="M4 5h16v11H10l-6 4z"/>',
+adduser:'<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M19 8v6M16 11h6"/>',
+bell:'<path d="M6 9a6 6 0 0112 0c0 6 2 7 2 8H4c0-1 2-2 2-8z"/><path d="M10 21h4"/>',
+bellOff:'<path d="M6 9a6 6 0 0110-4.2M18 9c0 6 2 7 2 8H6"/><path d="M10 21h4M3 3l18 18"/>',
+dots:'<circle cx="12" cy="5" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="19" r="1.7" fill="currentColor"/>',
+shield:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+image:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
+camera:'<path d="M4 8h3l2-3h6l2 3h3v12H4z"/><circle cx="12" cy="13" r="3.5"/>',
+video:'<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/>',
+doc:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/>',
+send:'<path d="M3 11l18-8-8 18-2-8z" fill="currentColor"/>',
+smile:'<circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2.5 4 2.5S16 14 16 14M9 9.5h.01M15 9.5h.01"/>',
+clip:'<path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 7"/>',
+logout:'<path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9"/>',
+info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
+help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 114 2c-1 .8-1.5 1.2-1.5 2.5M12 17h.01"/>',
+pie:'<path d="M12 3a9 9 0 109 9h-9z"/><path d="M15 3.5A9 9 0 0120.5 9H15z"/>',
+x:'<path d="M6 6l12 12M18 6L6 18"/>'
+};
+function icons(root){
+  $$("i[data-i]",root).forEach(function(el){
+    if(el.getAttribute("data-done"))return;
+    var p=ICONS[el.getAttribute("data-i")]||"";
+    el.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+p+'</svg>';
+    el.setAttribute("data-done","1");
+  });
+}
+function iconHTML(n){return '<i class="ic" data-i="'+n+'"></i>'}
+
+/* ===== Toast ===== */
+var tTimer;
+function toast(m){var t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(tTimer);tTimer=setTimeout(function(){t.classList.remove("show")},2600)}
+
+/* ===== Firebase Authentication + Firestore ===== */
+var firebaseConfig={
+  apiKey:"AIzaSyDnbKk-KgW0AJTw4Ae_x5uaOD2jKX9lWrI",
+  authDomain:"whatssap-a96d7.firebaseapp.com",
+  projectId:"whatssap-a96d7",
+  storageBucket:"whatssap-a96d7.firebasestorage.app",
+  messagingSenderId:"1069868535798",
+  appId:"1:1069868535798:web:2410c6ce4edd7968d341d7",
+  measurementId:"G-DDG9GHBCHM"
+};
+var auth=null,db=null,currentUser=null,currentProfile=null,activeChatId=null,activePeer=null,stopMessages=null;
+function usernameEmail(u){return u.toLowerCase()+"@usmanchat.app"}
+function chatKey(a,b){return [a,b].sort().join("_")}
+var FirebaseService={
+  connected:false,
+  init:function(){
+    try{
+      if(!window.firebase)throw new Error("Firebase SDK could not load. Check your internet connection.");
+      if(!firebase.apps.length)firebase.initializeApp(firebaseConfig);
+      auth=firebase.auth();db=firebase.firestore();this.connected=true;
+      auth.onAuthStateChanged(async function(user){
+        currentUser=user||null;
+        if(user){
+          try{
+            var d=await db.collection("users").doc(user.uid).get();
+            currentProfile=d.exists?d.data():{};
+            var fallback=(user.email||"").split("@")[0].toLowerCase();
+            if(!currentProfile.username && fallback){
+              var reg=await db.collection("usernames").doc(fallback).get();
+              if(reg.exists){
+                var rd=reg.data();
+                currentProfile=Object.assign({},currentProfile,{uid:user.uid,username:rd.username||fallback,usernameLower:fallback,displayName:currentProfile.displayName||rd.username||fallback});
+                await db.collection("users").doc(user.uid).set(currentProfile,{merge:true});
+              }
+            }
+          }catch(e){console.error(e);toast(firebaseError(e));}
+          if(cur==="login"||cur==="signup"||cur==="splash")root("chats");
+          loadProfile();loadChatList();
+        }else{currentProfile=null;activeChatId=null;activePeer=null;if(stopMessages){stopMessages();stopMessages=null;}}
+      });
+      return Promise.resolve(true);
+    }catch(e){this.connected=false;console.error(e);return Promise.reject(e)}
+  },
+  signIn:async function(u,p){
+    var c=await auth.signInWithEmailAndPassword(usernameEmail(u),p);return c.user;
+  },
+  signUp:async function(u,e,p){
+    var key=u.toLowerCase(),reg=db.collection("usernames").doc(key);
+    var cred=await auth.createUserWithEmailAndPassword(usernameEmail(u),p);
+    try{
+      await db.runTransaction(async function(tx){
+        var snap=await tx.get(reg);if(snap.exists)throw new Error("USERNAME_TAKEN");
+        tx.set(reg,{uid:cred.user.uid,username:u,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+        tx.set(db.collection("users").doc(cred.user.uid),{uid:cred.user.uid,username:u,usernameLower:key,displayName:u,bio:"",photo:"",createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+      });
+    }catch(err){try{await cred.user.delete()}catch(_){}throw err;}
+    return cred.user;
+  },
+  signOut:function(){return auth.signOut()},
+  searchUsers:async function(q){
+    if(!currentUser||!q)return [];
+    var end=q.toLowerCase()+"\uf8ff";
+    var snap=await db.collection("users").orderBy("usernameLower").startAt(q.toLowerCase()).endAt(end).limit(20).get();
+    return snap.docs.map(function(d){return d.data()}).filter(function(u){return u.uid!==currentUser.uid});
+  },
+  saveContact:async function(peer){
+    if(!currentUser||!peer||!peer.uid)throw new Error("NO_USER");
+    await db.collection("users").doc(currentUser.uid).collection("contacts").doc(peer.uid).set({uid:peer.uid,username:peer.username,usernameLower:peer.usernameLower||peer.username.toLowerCase(),createdAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+  },
+  getContacts:async function(){
+    if(!currentUser)return [];
+    var snap=await db.collection("users").doc(currentUser.uid).collection("contacts").orderBy("usernameLower").limit(100).get();
+    var rows=await Promise.all(snap.docs.map(async function(d){var u=await db.collection("users").doc(d.id).get();return u.exists?u.data():null;}));
+    return rows.filter(Boolean);
+  },
+  updateProfile:async function(data){
+    if(!currentUser)throw new Error("NOT_SIGNED_IN");
+    await db.collection("users").doc(currentUser.uid).update(data);
+    currentProfile=Object.assign({},currentProfile||{},data);
+  },
+  openChat:function(peer){
+    if(!currentUser||!peer)return;
+    activePeer=peer;activeChatId=chatKey(currentUser.uid,peer.uid);
+    $("#chat .hinfo b").textContent=peer.displayName||peer.username;
+    $("#chat .hinfo small").textContent="@"+peer.username;
+    var av=$("#chat .av");av.innerHTML=peer.photo?'<img alt="" src="'+peer.photo+'">':esc((peer.displayName||peer.username||"U").charAt(0).toUpperCase());
+    if(stopMessages)stopMessages();
+    var wall=$("#chat .wall");wall.innerHTML='<div class="empty"><p>Loading messages...</p></div>';
+    db.collection("chats").doc(activeChatId).set({participants:[currentUser.uid,peer.uid].sort(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(function(e){toast(firebaseError(e));});
+    var ref=db.collection("chats").doc(activeChatId).collection("messages").orderBy("createdAt","asc").limit(200);
+    stopMessages=ref.onSnapshot(function(snap){
+      if(!snap.size){wall.innerHTML='<div class="empty"><div class="badge">'+iconHTML("chat")+'</div><h4>No messages yet</h4><p>Say hello and start your conversation.</p></div>';icons(wall);return;}
+      wall.innerHTML=snap.docs.map(function(d){var m=d.data(),mine=m.senderId===currentUser.uid;return '<div class="msg-row '+(mine?'mine':'theirs')+'"><div class="msg-bubble '+(mine?'mine':'theirs')+'"><div>'+esc(m.text||"")+'</div><small class="msg-time">'+(m.createdAt&&m.createdAt.toDate?m.createdAt.toDate().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):"Sending...")+'</small></div></div>'}).join("");
+      wall.scrollTop=wall.scrollHeight;
+    },function(err){console.error(err);toast(firebaseError(err));});
+    go("chat");
+  },
+  sendMessage:async function(chatId,text,files){
+    if(!currentUser||!activeChatId||!activePeer)throw new Error("NO_CHAT");
+    if(files&&files.length)throw new Error("TEXT_ONLY_FOR_NOW");
+    await db.collection("chats").doc(activeChatId).set({participants:[currentUser.uid,activePeer.uid].sort(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+    await db.collection("chats").doc(activeChatId).collection("messages").add({text:text,senderId:currentUser.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  },
+  changePassword:function(a,b){
+    var cred=firebase.auth.EmailAuthProvider.credential(currentUser.email,a);
+    return currentUser.reauthenticateWithCredential(cred).then(function(){return currentUser.updatePassword(b)});
+  },
+  createGroup:function(){return Promise.reject(new Error("GROUPS_NOT_ENABLED_YET"))}
+};
+function firebaseError(e){
+  var c=e&&e.code||"";
+  if(e&&e.message==="USERNAME_TAKEN")return "This username is already taken.";
+  if(c.indexOf("auth/invalid-credential")>=0||c.indexOf("auth/wrong-password")>=0||c.indexOf("auth/user-not-found")>=0)return "Username or password is incorrect.";
+  if(c.indexOf("auth/email-already-in-use")>=0)return "This username already has an account.";
+  if(c.indexOf("permission-denied")>=0)return "Firestore rules are not deployed yet. Please apply the security rules provided with this update.";
+  if(c.indexOf("auth/weak-password")>=0)return "Choose a stronger password (at least 6 characters).";
+  return (e&&e.message)||"Something went wrong. Please try again.";
+}
+function loadChatList(){
+  if(!currentUser||!db)return;
+  db.collection("chats").where("participants","array-contains",currentUser.uid).limit(50).get().then(function(snap){
+    var box=$("#p-chats");if(!box)return;
+    if(!snap.size){box.innerHTML='<div class="empty"><div class="badge">'+iconHTML("chat")+'</div><h4>No chats yet</h4><p>Your conversations will appear here. Search for a username to start chatting.</p><button class="btn" data-go="usersearch">Find Users</button></div>';icons(box);return;}
+    Promise.all(snap.docs.map(async function(d){var peerId=(d.data().participants||[]).find(function(id){return id!==currentUser.uid});if(!peerId)return null;var u=await db.collection("users").doc(peerId).get();return u.exists?{peer:u.data(),id:d.id}:null;})).then(function(rows){
+      rows=rows.filter(Boolean);box.innerHTML=rows.map(function(r){var av=r.peer.photo?'<img alt="" src="'+r.peer.photo+'">':esc((r.peer.displayName||r.peer.username).charAt(0).toUpperCase());return '<button class="row" data-peer="'+esc(r.peer.uid)+'" style="width:100%;text-align:left"><span class="av">'+av+'</span><span class="grow"><b>'+esc(r.peer.displayName||r.peer.username)+'</b><small style="display:block;color:#718078">@'+esc(r.peer.username)+'</small></span></button>'}).join("");
+      $$("[data-peer]",box).forEach(function(el){el.addEventListener("click",function(){var id=el.getAttribute("data-peer"),r=rows.find(function(x){return x.peer.uid===id});if(r)FirebaseService.openChat(r.peer)})});
+    });
+  }).catch(function(e){console.error(e);});
+}
+function loadContacts(){
+  var box=$("#p-contacts");if(!box||!currentUser)return;
+  box.innerHTML='<div class="empty"><p>Loading contacts...</p></div>';
+  FirebaseService.getContacts().then(function(rows){
+    if(!rows.length){box.innerHTML='<div class="empty"><div class="badge">'+iconHTML("users")+'</div><h4>No contacts saved</h4><p>Search a registered username and add that person to your contacts.</p><button class="btn" data-go="usersearch">Find Contacts</button></div>';icons(box);return;}
+    box.innerHTML=rows.map(function(u){var av=u.photo?'<img alt="" src="'+u.photo+'">':esc((u.displayName||u.username).charAt(0).toUpperCase());return '<button class="row" data-contact-chat="'+esc(u.uid)+'" style="width:100%;text-align:left"><span class="av">'+av+'</span><span class="grow"><b>'+esc(u.displayName||u.username)+'</b><small style="display:block;color:#718078">@'+esc(u.username)+'</small></span><span class="val">Chat</span></button>'}).join("");
+    $$('[data-contact-chat]',box).forEach(function(el){el.addEventListener("click",function(){var id=el.getAttribute("data-contact-chat"),u=rows.find(function(x){return x.uid===id});if(u)FirebaseService.openChat(u)})});
+  }).catch(function(e){box.innerHTML='<p class="note">'+esc(firebaseError(e))+'</p>';});
+}
+var OFFMSG="Firebase is not ready. Check Authentication, Firestore and security rules.";
+
+/* ===== Navigation ===== */
+var cur="splash",hist=[],splashTimer;
+function show(id){
+  $$(".screen").forEach(function(s){s.classList.toggle("active",s.id===id)});
+  cur=id;
+  closeSheet();
+  if(id==="usersearch"){setTimeout(function(){var q=$("#uq");if(q)q.focus()},120)}
+}
+function go(id){
+  if(id===cur)return;
+  hist.push(cur);
+  try{history.pushState({s:id},"")}catch(e){}
+  show(id);
+}
+function back(){
+  var p=hist.pop();
+  show(p||"chats");
+}
+function root(id){hist.length=0;show(id)}
+window.addEventListener("popstate",function(){if(hist.length){back()}});
+
+/* ===== Bottom sheet ===== */
+function openSheet(title,items){
+  var h=title?'<h5>'+esc(title)+'</h5>':"";
+  items.forEach(function(it,i){h+='<button class="row" data-si="'+i+'">'+iconHTML(it.icon)+'<span class="grow">'+esc(it.label)+'</span></button>'});
+  var b=$("#sheetBody");b.innerHTML=h;icons(b);
+  $$("[data-si]",b).forEach(function(el){el.addEventListener("click",function(){var f=items[+el.getAttribute("data-si")].fn;closeSheet();f()})});
+  $("#sheetBg").classList.add("open");
+}
+function closeSheet(){$("#sheetBg").classList.remove("open")}
+$("#sheetBg").addEventListener("click",function(e){if(e.target===this)closeSheet()});
+
+var SCREENS=[
+ {icon:"chat",label:"1. Splash Screen",id:"splash"},
+ {icon:"lock",label:"2. Login Screen",id:"login"},
+ {icon:"adduser",label:"3. Create Account Screen",id:"signup"},
+ {icon:"home",label:"4. Main Chats Screen",id:"chats"},
+ {icon:"chat",label:"5. Conversation Screen",id:"chat"},
+ {icon:"user",label:"6. My Profile Screen",id:"profile"},
+ {icon:"gear",label:"7. Settings Screen",id:"settings"}
+];
+function openPreview(){
+  openSheet("Preview screens",SCREENS.map(function(s){return {icon:s.icon,label:s.label,fn:function(){
+    clearTimeout(splashTimer);hist.length=0;show(s.id);
+    if(s.id==="splash"){splashTimer=setTimeout(function(){if(cur==="splash")show("login")},2200)}
+  }}}));
+}
+
+/* ===== Global click delegation ===== */
+document.addEventListener("click",function(e){
+  var t;
+  if((t=e.target.closest("[data-go]"))){e.preventDefault();go(t.getAttribute("data-go"));return}
+  if(e.target.closest("[data-back]")){back();return}
+  if((t=e.target.closest("[data-detail]"))){openDetail(t.getAttribute("data-detail"));return}
+  if((t=e.target.closest("[data-toast]"))){toast(t.getAttribute("data-toast"));return}
+  if(e.target.closest("[data-preview]")){e.preventDefault();openPreview();return}
+  if((t=e.target.closest("[data-eye]"))){
+    var inp=$("#"+t.getAttribute("data-eye")),show_=inp.type==="password";
+    inp.type=show_?"text":"password";
+    t.innerHTML=iconHTML(show_?"eye":"eyeoff");icons(t);return;
+  }
+  if((t=e.target.closest(".sw[data-k]"))){
+    var k=t.getAttribute("data-k");t.classList.toggle("on");
+    var s=store("uc_settings")||{};s[k]=t.classList.contains("on");store("uc_settings",s);
+    $$('.sw[data-k="'+k+'"]').forEach(function(o){o.classList.toggle("on",s[k])});
+    return;
+  }
+});
+
+/* ===== Splash -> Login ===== */
+splashTimer=setTimeout(function(){if(cur==="splash")show("login")},2200);
+
+/* ===== Login ===== */
+$("#loginForm").addEventListener("submit",function(e){
+  e.preventDefault();
+  var u=$("#lUser").value.trim(),p=$("#lPass").value,er=$("#lErr");
+  if(!u){er.textContent="Please enter your username.";return}
+  if(!p){er.textContent="Please enter your password.";return}
+  er.textContent="";
+  FirebaseService.signIn(u,p).then(function(){root("chats")}).catch(function(e){er.textContent=firebaseError(e)});
+});
+
+/* ===== Sign up ===== */
+$("#signupForm").addEventListener("submit",function(e){
+  e.preventDefault();
+  var u=$("#sUser").value.trim(),m=$("#sMail").value.trim(),p=$("#sPass").value,p2=$("#sPass2").value,er=$("#sErr");
+  if(!/^[A-Za-z0-9_.]{3,30}$/.test(u)){er.textContent="Username must be 3-30 letters, numbers, . or _";return}
+  if(m&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m)){er.textContent="Enter a valid email or leave it empty.";return}
+  if(p.length<6){er.textContent="Password must be at least 6 characters.";return}
+  if(p!==p2){er.textContent="Passwords do not match.";return}
+  er.textContent="";
+  FirebaseService.signUp(u,m,p).then(function(){root("chats")}).catch(function(e){er.textContent=firebaseError(e)});
+});
+
+/* ===== Chats tabs / nav ===== */
+function setTab(name){
+  $$("#tabs button").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-tab")===name)});
+  $$(".panel").forEach(function(p){p.classList.toggle("active",p.id==="p-"+name)});
+  $$(".bnav button").forEach(function(b){var n=b.getAttribute("data-nav");b.classList.toggle("on",n===name)});
+  if(name==="contacts")loadContacts();
+}
+$$("#tabs button").forEach(function(b){b.addEventListener("click",function(){setTab(b.getAttribute("data-tab"))})});
+$$(".bnav button").forEach(function(b){b.addEventListener("click",function(){
+  var n=b.getAttribute("data-nav");
+  if(n==="profile"){go("profile")}else{setTab(n)}
+})});
+$("#btnMenu").addEventListener("click",function(){
+  openSheet("Menu",[
+    {icon:"user",label:"My Profile",fn:function(){go("profile")}},
+    {icon:"users",label:"Contacts",fn:function(){setTab("contacts")}},
+    {icon:"gear",label:"Settings",fn:function(){go("settings")}}
+  ]);
+});
+
+/* ===== User search ===== */
+function renderResults(q){
+  var box=$("#uresults");
+  if(!q){
+    box.innerHTML='<div class="badge">'+iconHTML("search")+'</div><h4>Find people</h4><p>Type a username to search for someone to chat with.</p>';
+    icons(box);return;
+  }
+  FirebaseService.searchUsers(q).then(function(list){
+    if($("#uq").value.trim()!==q)return;
+    if(!list.length){box.innerHTML='<div class="badge">'+iconHTML("user")+'</div><h4>No users found</h4><p>No account matches "'+esc(q)+'".</p>';icons(box);return;}
+    box.innerHTML=list.map(function(u){var av=u.photo?'<img alt="" src="'+u.photo+'">':esc((u.displayName||u.username).charAt(0).toUpperCase());return '<div class="row" style="width:100%;text-align:left"><span class="av">'+av+'</span><span class="grow"><b>'+esc(u.displayName||u.username)+'</b><small style="display:block;color:#718078">@'+esc(u.username)+'</small></span><button class="val" data-add-contact="'+esc(u.uid)+'" style="border:0;background:transparent;color:var(--g);font-weight:700">Add</button><button class="val" data-chat-user="'+esc(u.uid)+'" style="border:0;background:transparent;color:var(--g);font-weight:700">Chat</button></div>'}).join("");
+    $$('[data-add-contact]',box).forEach(function(el){el.addEventListener("click",function(){var u=list.find(function(x){return x.uid===el.getAttribute("data-add-contact")});if(!u)return;FirebaseService.saveContact(u).then(function(){toast("Contact saved: @"+u.username);loadContacts();}).catch(function(e){toast(firebaseError(e));});})});
+    $$('[data-chat-user]',box).forEach(function(el){el.addEventListener("click",function(){var u=list.find(function(x){return x.uid===el.getAttribute("data-chat-user")});if(u)FirebaseService.openChat(u)})});
+  }).catch(function(e){box.innerHTML='<p class="note">'+esc(firebaseError(e))+'</p>';});
+}
+$("#uq").addEventListener("input",function(){renderResults(this.value.trim())});
+renderResults("");
+
+/* ===== Conversation ===== */
+var EMO=["😀","😂","😍","😊","👍","🙏","❤️","🔥","🎉","😢","😎","🤝"];
+(function(){var h="";EMO.forEach(function(e){h+='<button type="button" data-e="'+e+'">'+e+'</button>'});$("#emojis").innerHTML=h})();
+$("#emojis").addEventListener("click",function(e){var b=e.target.closest("[data-e]");if(!b)return;var i=$("#msg");i.value+=b.getAttribute("data-e");i.focus()});
+$("#btnEmoji").addEventListener("click",function(){$("#emojis").classList.toggle("open")});
+function sendMsg(){var t=$("#msg").value.trim();if(!t)return;FirebaseService.sendMessage(activeChatId,t,[]).then(function(){$("#msg").value=""}).catch(function(e){toast(firebaseError(e))})}
+$("#btnSend").addEventListener("click",sendMsg);
+$("#msg").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();sendMsg()}});
+$("#chatMore").addEventListener("click",function(){
+  openSheet("Conversation",[
+    {icon:"search",label:"Search in chat",fn:function(){toast("Nothing to search yet")}},
+    {icon:"bellOff",label:"Mute notifications",fn:function(){toast("Notifications setting will be added later")}}
+  ]);
+});
+
+/* ===== Profile ===== */
+function loadProfile(){
+  var p=currentProfile||store("uc_profile")||{};
+  var uname=p.username||((currentUser&&currentUser.email||"").split("@")[0]||"");
+  $("#pName").textContent=p.displayName||p.name||uname||"Your Name";
+  $("#pUser").textContent=uname?"@"+uname:"@username";
+  $("#eUser").value=uname;
+  $("#pBio").textContent=p.bio||"Add a short bio";
+  if(p.photo){$("#pAv").innerHTML='<img alt="Profile photo" src="'+p.photo+'">'}else{$("#pAv").innerHTML=iconHTML("user");icons($("#pAv"))}
+}
+$("#btnEdit").addEventListener("click",function(){
+  var f=$("#editForm"),p=currentProfile||{};
+  f.classList.toggle("open");
+  if(f.classList.contains("open")){$("#eName").value=p.displayName||p.name||"";$("#eUser").value=p.username||((currentUser&&currentUser.email||"").split("@")[0]||"");$("#eBio").value=p.bio||""}
+});
+$("#btnSave").addEventListener("click",function(){
+  var data={displayName:$("#eName").value.trim().slice(0,40),bio:$("#eBio").value.trim().slice(0,80)};
+  FirebaseService.updateProfile(data).then(function(){loadProfile();$("#editForm").classList.remove("open");toast("Profile updated");}).catch(function(e){toast(firebaseError(e));});
+});
+$("#pPhoto").addEventListener("change",function(){
+  var f=this.files&&this.files[0];if(!f)return;
+  if(f.type.indexOf("image/")!==0){toast("Please choose an image");return}
+  if(f.size>8*1024*1024){toast("Choose a photo smaller than 8 MB");this.value="";return}
+  var r=new FileReader();
+  r.onload=function(){
+    var im=new Image();im.onload=function(){
+      var c=document.createElement("canvas"),max=320,scale=Math.min(1,max/Math.max(im.width,im.height));
+      c.width=Math.round(im.width*scale);c.height=Math.round(im.height*scale);
+      c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+      var photo=c.toDataURL("image/jpeg",0.72);
+      FirebaseService.updateProfile({photo:photo}).then(function(){loadProfile();toast("Profile photo updated");}).catch(function(e){toast(firebaseError(e));});
+    };im.onerror=function(){toast("Could not read this image")};im.src=r.result;
+  };
+  r.readAsDataURL(f);this.value="";
+});
+$("#btnLogout").addEventListener("click",function(){
+  FirebaseService.signOut().then(function(){root("login")}).catch(function(e){toast(firebaseError(e))});
+});
+
+/* ===== Settings detail ===== */
+function tgl(key,label,def){
+  var s=store("uc_settings")||{},on=(key in s)?s[key]:def;
+  return '<div class="row"><span class="grow">'+label+'</span><span class="sw'+(on?" on":"")+'" data-k="'+key+'"></span></div>';
+}
+var DETAILS={
+  account:{t:"Account",h:function(){
+    var p=store("uc_profile")||{};
+    return '<div class="card" style="margin-top:0"><div class="row"><span class="grow">Username</span><span class="val">'+esc(p.username?"@"+p.username:"Not set")+'</span></div><div class="row"><span class="grow">Display name</span><span class="val">'+esc(p.name||"Not set")+'</span></div><div class="row"><span class="grow">Email</span><span class="val">Not connected</span></div></div><button class="btn" id="dEdit" style="margin-top:16px">Edit Profile</button>';
+  },b:function(){var e=$("#dEdit");if(e)e.onclick=function(){go("profile");$("#editForm").classList.add("open")}}},
+  privacy:{t:"Privacy & Security",h:function(){
+    return '<div class="card" style="margin-top:0">'+tgl("online","Show online status",true)+tgl("receipts","Read receipts",true)+tgl("typing","Typing indicator",true)+'</div><p class="note">These preferences are saved on this device and will sync to your account once the backend is connected.</p>';
+  }},
+  notifications:{t:"Notifications",h:function(){
+    return '<div class="card" style="margin-top:0">'+tgl("nmsg","Message notifications",true)+tgl("ncontact","Contact notifications",true)+tgl("nsnd","Notification sound",true)+'</div>';
+  }},
+  chatset:{t:"Chat Settings",h:function(){
+    return '<div class="card" style="margin-top:0">'+tgl("enter","Enter key sends message",true)+tgl("autodl","Auto-download media on Wi-Fi",false)+'</div>';
+  }},
+  storage:{t:"Storage & Data",h:function(){
+    return '<div class="card" style="margin-top:0"><div class="row"><span class="grow">Cloud storage</span><span class="val">Not connected</span></div></div><p class="note">Only your preferences and profile are stored on this device. Chat history will be stored with your account once the backend is connected.</p><button class="btn outline" id="dClear">Clear local preferences</button>';
+  },b:function(){var c=$("#dClear");if(c)c.onclick=function(){try{localStorage.removeItem("uc_settings");localStorage.removeItem("uc_profile")}catch(e){}loadProfile();toast("Local preferences cleared");openDetail("storage",true)}}},
+  help:{t:"Help & Support",h:function(){
+    return '<div class="card" style="margin-top:0"><div class="note"><b>Getting started</b><br>Create an account, search a username and start chatting. ChatVerse is built for messaging.</div></div><p class="note">Support contact details will be added in a future update.</p>';
+  }},
+  about:{t:"About ChatVerse",h:function(){
+    return '<div class="about" style="margin-top:0"><svg class="logo"><use href="#logo"/></svg><div><b>ChatVerse</b><span>Version 1.0.0</span><small>Connect • Chat</small></div></div><div class="card"><div class="row"><span class="grow">Backend</span><span class="val">Not connected</span></div><div class="row"><span class="grow">Messaging only</span><span class="val">No calls</span></div></div>';
+  }},
+  changepw:{t:"Change Password",h:function(){
+    return '<form class="form" id="pwForm" novalidate style="margin-top:6px"><label class="field"><i class="ic" data-i="lock"></i><input id="pwOld" type="password" placeholder="Current password" autocomplete="current-password"></label><label class="field"><i class="ic" data-i="lock"></i><input id="pwNew" type="password" placeholder="New password" autocomplete="new-password"></label><label class="field"><i class="ic" data-i="lock"></i><input id="pwNew2" type="password" placeholder="Confirm new password" autocomplete="new-password"></label><div class="err" id="pwErr"></div><button class="btn" type="submit">Update Password</button></form>';
+  },b:function(){
+    var f=$("#pwForm");if(!f)return;
+    f.addEventListener("submit",function(e){
+      e.preventDefault();var er=$("#pwErr");
+      if(!$("#pwOld").value){er.textContent="Enter your current password.";return}
+      if($("#pwNew").value.length<6){er.textContent="New password must be at least 6 characters.";return}
+      if($("#pwNew").value!==$("#pwNew2").value){er.textContent="New passwords do not match.";return}
+      er.textContent="";
+      FirebaseService.changePassword($("#pwOld").value,$("#pwNew").value).catch(function(){er.textContent=OFFMSG});
+    });
+  }}
+};
+function openDetail(key,replace){
+  var d=DETAILS[key];if(!d)return;
+  $("#sdTitle").textContent=d.t;
+  var b=$("#sdBody");b.innerHTML=d.h();icons(b);
+  if(d.b)d.b();
+  if(!replace)go("sdetail");
+}
+
+/* ===== Init ===== */
+icons(document);
+loadProfile();
+var st=store("uc_settings")||{};
+$$(".sw[data-k]").forEach(function(s){var k=s.getAttribute("data-k");if(k in st)s.classList.toggle("on",st[k])});
+FirebaseService.init().catch(function(e){console.error(e);toast("Firebase SDK failed to start. Check internet connection.")});
+})();
+</script>
+</body>
+</html>
