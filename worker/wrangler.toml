@@ -1,0 +1,11 @@
+name = "chatverse-push"
+main = "index.js"
+compatibility_date = "2025-06-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "whatssap-a96d7"
+# Origins the Android app (Capacitor WebView) uses. CORS is only a browser convenience, NOT the security check.
+ALLOWED_ORIGINS = "https://localhost,http://localhost,capacitor://localhost"
+
+# Secret (never put it in this file):
+#   FIREBASE_SERVICE_ACCOUNT  -> full service-account JSON, set with: npx wrangler secret put FIREBASE_SERVICE_ACCOUNT
