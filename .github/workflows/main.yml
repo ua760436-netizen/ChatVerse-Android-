@@ -37,7 +37,7 @@ jobs:
           NOTIFY_ENDPOINT: ${{ vars.NOTIFY_ENDPOINT }}
         run: |
           if [ -z "$GOOGLE_SERVICES_JSON" ]; then
-            echo "::error::GitHub secret GOOGLE_SERVICES_JSON is missing."
+            echo "::error::GOOGLE_SERVICES_JSON is missing."
             exit 1
           fi
 
@@ -50,7 +50,7 @@ jobs:
           esac
 
           if [ ! -f chatverse-icon.png ]; then
-            echo "::error::Upload chatverse-icon.png to the repository root."
+            echo "::error::chatverse-icon.png is missing."
             exit 1
           fi
 
@@ -82,13 +82,7 @@ jobs:
 
           node -e "
             const fs = require('fs');
-            let j;
-            try {
-              j = JSON.parse(fs.readFileSync('android/app/google-services.json', 'utf8'));
-            } catch (e) {
-              console.error('::error::Invalid GOOGLE_SERVICES_JSON.');
-              process.exit(1);
-            }
+            const j = JSON.parse(fs.readFileSync('android/app/google-services.json', 'utf8'));
 
             if (!j.project_info || j.project_info.project_id !== 'whatssap-a96d7') {
               console.error('::error::Wrong Firebase project.');
@@ -153,13 +147,19 @@ jobs:
           python3 -m pip install Pillow
 
           python3 - <<'PY'
-          from PIL import Image
+          from PIL import Image, ImageOps
           import os
           import xml.etree.ElementTree as ET
 
           source = Image.open("chatverse-icon.png").convert("RGBA")
 
-          # Legacy launcher icons
+          # Remove old adaptive icon resources so Android uses
+          # the newly generated PNG launcher icons.
+          old_adaptive = "android/app/src/main/res/mipmap-anydpi-v26"
+          if os.path.exists(old_adaptive):
+              import shutil
+              shutil.rmtree(old_adaptive)
+
           sizes = {
               "mdpi": 48,
               "hdpi": 72,
@@ -171,58 +171,81 @@ jobs:
           for density, size in sizes.items():
               folder = f"android/app/src/main/res/mipmap-{density}"
               os.makedirs(folder, exist_ok=True)
-              icon = source.resize((size, size), Image.Resampling.LANCZOS)
-              icon.save(f"{folder}/ic_launcher.png", optimize=True)
 
-          # Adaptive icon foreground with safe margins
-          foreground = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
-          artwork = source.copy()
-          artwork.thumbnail((300, 300), Image.Resampling.LANCZOS)
-          x = (432 - artwork.width) // 2
-          y = (432 - artwork.height) // 2
-          foreground.alpha_composite(artwork, (x, y))
+              icon = ImageOps.fit(
+                  source,
+                  (size, size),
+                  method=Image.Resampling.LANCZOS
+              )
 
-          drawable = "android/app/src/main/res/drawable"
-          os.makedirs(drawable, exist_ok=True)
-          foreground.save(f"{drawable}/ic_launcher_foreground.png", optimize=True)
+              icon.save(
+                  f"{folder}/ic_launcher.png",
+                  optimize=True
+              )
 
-          # Adaptive icon background
-          values = "android/app/src/main/res/values"
-          os.makedirs(values, exist_ok=True)
-
-          with open(f"{values}/ic_launcher_background.xml", "w") as f:
-              f.write('''<resources>
-              <color name="ic_launcher_background">#063B17</color>
-          </resources>''')
-
-          # Android 8+ adaptive launcher icon
-          adaptive = "android/app/src/main/res/mipmap-anydpi-v26"
-          os.makedirs(adaptive, exist_ok=True)
-
-          with open(f"{adaptive}/ic_launcher.xml", "w") as f:
-              f.write('''<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@color/ic_launcher_background"/>
-              <foreground android:drawable="@drawable/ic_launcher_foreground"/>
-          </adaptive-icon>''')
-
-          # Set launcher icon in AndroidManifest
+          # Configure application and launcher activity icons.
           manifest = "android/app/src/main/AndroidManifest.xml"
-          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+
+          ET.register_namespace(
+              "android",
+              "http://schemas.android.com/apk/res/android"
+          )
+
           tree = ET.parse(manifest)
           root = tree.getroot()
           app = root.find("application")
 
           if app is None:
-              raise RuntimeError("Android application element not found")
+              raise RuntimeError("Application element not found.")
 
           ns = "{http://schemas.android.com/apk/res/android}"
+
           app.set(ns + "icon", "@mipmap/ic_launcher")
           app.set(ns + "roundIcon", "@mipmap/ic_launcher")
 
-          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          launcher_found = False
 
-          print("ChatVerse launcher icon generated successfully.")
+          for activity in app.iter():
+              if activity.tag not in ("activity", "activity-alias"):
+                  continue
+
+              for intent in activity.findall("intent-filter"):
+                  actions = [
+                      x.get(ns + "name")
+                      for x in intent.findall("action")
+                  ]
+
+                  categories = [
+                      x.get(ns + "name")
+                      for x in intent.findall("category")
+                  ]
+
+                  if (
+                      "android.intent.action.MAIN" in actions
+                      and "android.intent.category.LAUNCHER" in categories
+                  ):
+                      activity.set(ns + "icon", "@mipmap/ic_launcher")
+                      launcher_found = True
+
+          if not launcher_found:
+              raise RuntimeError("Launcher activity not found.")
+
+          tree.write(
+              manifest,
+              encoding="utf-8",
+              xml_declaration=True
+          )
+
+          print("ChatVerse PNG launcher icons generated.")
+          print("Application and launcher activity icon configured.")
           PY
+
+      - name: Verify launcher icon configuration
+        run: |
+          test -f android/app/src/main/res/mipmap-mdpi/ic_launcher.png
+          test -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          grep -q '@mipmap/ic_launcher' android/app/src/main/AndroidManifest.xml
+          echo "Launcher icon verification passed."
 
       - name: Build APK
         run: |
