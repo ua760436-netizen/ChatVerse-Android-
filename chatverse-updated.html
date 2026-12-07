@@ -4,10 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f7a1c">
-<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
-<link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin>
-<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <title>ChatVerse</title>
 <style>
 :root{
@@ -47,7 +43,6 @@ input,textarea{font-family:inherit;color:inherit}
 .tag{margin-top:8px;font-size:16px;font-weight:500;letter-spacing:.3px}
 .spin{width:44px;height:44px;border-radius:50%;border:3px solid #1fd13a33;border-top-color:#2fe34a;animation:rot 1s linear infinite;margin:70px auto 12px}
 @keyframes rot{to{transform:rotate(360deg)}}
-.ldr{width:34px;height:34px;border-radius:50%;border:3px solid #1aa32a22;border-top-color:var(--g);animation:rot .9s linear infinite;margin-bottom:6px}
 #splash small{font-size:15px;font-weight:600}
 .wave{position:absolute;left:0;right:0;bottom:0;width:100%;height:110px;pointer-events:none}
 
@@ -494,7 +489,6 @@ var signingUp=false,authReady=false,splashMinDone=false;
 async function onAuthChanged(user){
   currentUser=user||null;
   if(user){
-    beginData(user.uid); /* start loading chats right away (cache first), in parallel with the profile */
     /* Firebase has told us the saved session is valid: leave the splash straight to Chats */
     authReady=true;decideStart();
     try{
@@ -515,7 +509,6 @@ async function onAuthChanged(user){
     if(currentProfile&&currentProfile.username&&currentUser&&currentUser.uid===user.uid)PushService.start(user.uid);
   }else{
     PushService.reset();
-    endData(true);
     currentProfile=null;activeChatId=null;activePeer=null;if(stopMessages){stopMessages();stopMessages=null;}
     authReady=true;
     if(cur==="splash"){decideStart();}
@@ -529,8 +522,6 @@ var FirebaseService={
       if(!window.firebase)throw new Error("Firebase SDK could not load. Check your internet connection.");
       if(!firebase.apps.length)firebase.initializeApp(firebaseConfig);
       auth=firebase.auth();db=firebase.firestore();this.connected=true;
-      /* Android WebView: detect early if the default connection stalls and fall back to long polling */
-      try{db.settings({experimentalAutoDetectLongPolling:true,merge:true})}catch(e){console.error(e)}
       var attach=function(){auth.onAuthStateChanged(onAuthChanged)};
       /* Keep the Firebase session on the device (no password is stored by the app) */
       auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).then(attach,function(e){console.error(e);attach();});
@@ -564,14 +555,18 @@ var FirebaseService={
   },
   searchUsers:async function(q){
     if(!currentUser||!q)return [];
-    var end=q.toLowerCase()+"\uf8ff";
-    var snap=await db.collection("users").orderBy("usernameLower").startAt(q.toLowerCase()).endAt(end).limit(20).get();
-    return snap.docs.map(function(d){return d.data()}).filter(function(u){return u.uid!==currentUser.uid});
+    /* Privacy: only an exact, complete username match is returned.
+       Prefix/partial username searches are intentionally disabled. */
+    var exact=q.trim().toLowerCase();
+    if(!exact)return [];
+    var snap=await db.collection("users").where("usernameLower","==",exact).limit(1).get();
+    return snap.docs.map(function(d){return d.data()}).filter(function(u){
+      return u.uid!==currentUser.uid && (u.usernameLower||String(u.username||"").toLowerCase())===exact;
+    });
   },
   saveContact:async function(peer){
     if(!currentUser||!peer||!peer.uid)throw new Error("NO_USER");
     await db.collection("users").doc(currentUser.uid).collection("contacts").doc(peer.uid).set({uid:peer.uid,username:peer.username,usernameLower:peer.usernameLower||peer.username.toLowerCase(),createdAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
-    contactsStamp=0; /* contacts list must be refreshed next time */
   },
   getContacts:async function(){
     if(!currentUser)return [];
@@ -591,9 +586,8 @@ var FirebaseService={
     $("#chat .hinfo small").textContent="@"+peer.username;
     var av=$("#chat .av");av.innerHTML=peer.photo?'<img alt="" src="'+peer.photo+'">':esc((peer.displayName||peer.username||"U").charAt(0).toUpperCase());
     if(stopMessages)stopMessages();
-    var wall=$("#chat .wall");wall.innerHTML=loadingHTML("Loading messages...");
-    var knownChat=chatsConfirmed&&chatDocs&&chatDocs.some(function(c){return c.id===activeChatId});
-    if(!knownChat)db.collection("chats").doc(activeChatId).set({participants:[currentUser.uid,peer.uid].sort(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(function(e){toast(firebaseError(e));});
+    var wall=$("#chat .wall");wall.innerHTML='<div class="empty"><p>Loading messages...</p></div>';
+    db.collection("chats").doc(activeChatId).set({participants:[currentUser.uid,peer.uid].sort(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(function(e){toast(firebaseError(e));});
     var ref=db.collection("chats").doc(activeChatId).collection("messages").orderBy("createdAt","asc").limit(200);
     stopMessages=ref.onSnapshot(function(snap){
       if(!snap.size){wall.innerHTML='<div class="empty"><div class="badge">'+iconHTML("chat")+'</div><h4>No messages yet</h4><p>Say hello and start your conversation.</p></div>';icons(wall);return;}
@@ -737,220 +731,26 @@ function firebaseError(e){
   if(c.indexOf("auth/weak-password")>=0)return "Choose a stronger password (at least 6 characters).";
   return (e&&e.message)||"Something went wrong. Please try again.";
 }
-/* ===== Fast data layer: cache first, one chats listener, batched user reads ===== */
-var PEER_TTL=30*60*1000,CONTACTS_TTL=20*1000;
-var dataUid=null,userCache={},chatDocs=null,chatsConfirmed=false,chatsUnsub=null,chatsErr="",contactIds=null,contactsStamp=0,contactsLoading=null,contactsErr="",hydrateP=null,inflight={},chatsSig="",contactsSig="",saveT=null;
-var LocalCache=(function(){
-  var dbp=null,mem={};
-  function open(){
-    if(dbp)return dbp;
-    dbp=new Promise(function(res){
-      try{
-        var rq=indexedDB.open("chatverse-cache",1);
-        rq.onupgradeneeded=function(){rq.result.createObjectStore("kv")};
-        rq.onsuccess=function(){res(rq.result)};
-        rq.onerror=function(){res(null)};
-        rq.onblocked=function(){res(null)};
-      }catch(e){res(null)}
-    });
-    return dbp;
-  }
-  function run(mode,fn,fallback){
-    return open().then(function(d){
-      if(!d)return fallback();
-      return new Promise(function(res){
-        try{
-          var tx=d.transaction("kv",mode),rq=fn(tx.objectStore("kv"));
-          tx.oncomplete=function(){res(rq&&rq.result)};
-          tx.onerror=tx.onabort=function(){res(undefined)};
-        }catch(e){res(undefined)}
-      });
-    });
-  }
-  return {
-    get:function(k){return run("readonly",function(st){return st.get(k)},function(){return mem[k]})},
-    set:function(k,v){return run("readwrite",function(st){return st.put(v,k)},function(){mem[k]=v})},
-    clearAll:function(){mem={};return run("readwrite",function(st){return st.clear()},function(){})}
-  };
-})();
-function loadingHTML(msg){return '<div class="empty"><div class="ldr"></div><p>'+esc(msg)+'</p></div>'}
-function avatarHTML(u){return u.photo?'<img alt="" decoding="async" src="'+esc(u.photo)+'">':esc((u.displayName||u.username||"U").charAt(0).toUpperCase())}
-function emptyChatsHTML(){return '<div class="empty"><div class="badge">'+iconHTML("chat")+'</div><h4>No chats yet</h4><p>Your conversations will appear here. Search for a username to start chatting.</p><button class="btn" data-go="usersearch">Find Users</button></div>'}
-function emptyContactsHTML(){return '<div class="empty"><div class="badge">'+iconHTML("users")+'</div><h4>No contacts saved</h4><p>Search a registered username and add that person to your contacts.</p><button class="btn" data-go="usersearch">Find Contacts</button></div>'}
-function pickUser(d,id){var x=d||{};return {uid:x.uid||id,username:x.username||"",usernameLower:x.usernameLower||"",displayName:x.displayName||"",bio:x.bio||"",photo:x.photo||""}}
-
-function persistUsersSoon(){
-  clearTimeout(saveT);
-  saveT=setTimeout(function(){if(dataUid)LocalCache.set("users:"+dataUid,userCache)},800);
-}
-function fetchUserChunk(ids,uid){
-  /* one query for up to 10 users instead of 10 separate reads */
-  return db.collection("users").where(firebase.firestore.FieldPath.documentId(),"in",ids).get().then(function(snap){
-    if(dataUid!==uid)return;
-    var found={},now=Date.now();
-    snap.forEach(function(d){found[d.id]=1;userCache[d.id]={u:pickUser(d.data(),d.id),t:now}});
-    ids.forEach(function(id){if(!found[id])userCache[id]={u:null,t:now}});
-  }).catch(function(err){
-    console.error(err);
-    return Promise.all(ids.map(function(id){
-      return db.collection("users").doc(id).get().then(function(d){
-        if(dataUid!==uid)return;
-        userCache[id]={u:d.exists?pickUser(d.data(),id):null,t:Date.now()};
-      }).catch(function(e){console.error(e)});
-    }));
-  });
-}
-function ensureUsers(ids,maxAge){
-  var now=Date.now(),need=[],waits=[],seen={},uid=dataUid,jobs=[];
-  ids.forEach(function(id){
-    if(!id||seen[id])return;seen[id]=1;
-    var e=userCache[id];
-    if(e&&now-e.t<maxAge)return;
-    if(inflight[id]){waits.push(inflight[id]);return}
-    need.push(id);
-  });
-  for(var i=0;i<need.length;i+=10){
-    (function(chunk){
-      var pr=fetchUserChunk(chunk,uid);
-      chunk.forEach(function(id){inflight[id]=pr});
-      var done=function(){chunk.forEach(function(id){if(inflight[id]===pr)delete inflight[id]})};
-      pr.then(done,done);
-      jobs.push(pr);
-    })(need.slice(i,i+10));
-  }
-  if(need.length)persistUsersSoon();
-  return Promise.all(waits.concat(jobs));
-}
-
-function rowsHTML(users,attr,tail){
-  return users.map(function(u){
-    return '<button class="row" '+attr+'="'+esc(u.uid)+'" style="width:100%;text-align:left"><span class="av">'+avatarHTML(u)+'</span><span class="grow"><b>'+esc(u.displayName||u.username)+'</b><small style="display:block;color:#718078">@'+esc(u.username)+'</small></span>'+tail+'</button>';
-  }).join("");
-}
-function renderChats(){
-  var box=$("#p-chats");if(!box)return;
-  var html;
-  if(chatDocs===null){
-    html=chatsErr?'<p class="note">'+esc(chatsErr)+'</p>':loadingHTML("Loading chats...");
-  }else{
-    var rows=[],pending=false;
-    chatDocs.forEach(function(c){var e=userCache[c.peerId];if(!e)pending=true;else if(e.u)rows.push(e.u)});
-    if(rows.length)html=rowsHTML(rows,"data-peer","");
-    else if(pending||!chatsConfirmed)html=loadingHTML("Loading chats...");
-    else html=emptyChatsHTML();
-  }
-  if(html===chatsSig)return; /* nothing changed: do not rebuild the list */
-  chatsSig=html;box.innerHTML=html;icons(box);
-}
-function renderContacts(){
-  var box=$("#p-contacts");if(!box)return;
-  var html;
-  if(contactIds===null){
-    html=contactsErr?'<p class="note">'+esc(contactsErr)+'</p>':loadingHTML("Loading contacts...");
-  }else{
-    var rows=[],pending=false;
-    contactIds.forEach(function(id){var e=userCache[id];if(!e)pending=true;else if(e.u)rows.push(e.u)});
-    if(rows.length)html=rowsHTML(rows,"data-contact-chat",'<span class="val">Chat</span>');
-    else if(pending||!contactsStamp)html=loadingHTML("Loading contacts...");
-    else html=emptyContactsHTML();
-  }
-  if(html===contactsSig)return;
-  contactsSig=html;box.innerHTML=html;icons(box);
-}
-
-function stopChatsListener(){if(chatsUnsub){try{chatsUnsub()}catch(e){}chatsUnsub=null}}
-function startChatsListener(uid){
-  stopChatsListener();
-  /* the only chats listener: it also keeps the list live, so no repeated get() calls are needed */
-  chatsUnsub=db.collection("chats").where("participants","array-contains",uid).limit(50).onSnapshot(function(snap){
-    if(snap.metadata.fromCache){ /* offline: keep what we already show */
-      if(chatDocs===null){chatsErr="Can't reach the server. Check your internet connection.";renderChats()}
-      return;
-    }
-    var docs=[];
-    snap.docs.forEach(function(d){
-      var peerId=(d.data().participants||[]).find(function(id){return id!==uid});
-      if(peerId)docs.push({id:d.id,peerId:peerId});
-    });
-    (hydrateP||Promise.resolve()).then(function(){
-      if(dataUid!==uid)return;
-      chatDocs=docs;chatsConfirmed=true;chatsErr="";
-      LocalCache.set("chats:"+uid,docs);
-      renderChats();
-      return ensureUsers(docs.map(function(c){return c.peerId}),PEER_TTL).then(function(){
-        if(dataUid!==uid)return;
-        renderChats();
-        if(!contactsStamp&&!contactsLoading)setTimeout(function(){if(dataUid===uid)loadContacts(false)},300); /* warm up Contacts in the background */
-      });
-    });
-  },function(e){console.error(e);chatsErr=firebaseError(e);if(chatDocs===null)renderChats()});
-}
-function beginData(uid){
-  if(!db||!uid||dataUid===uid)return;
-  endData(false);
-  dataUid=uid;
-  var pc=$("#p-chats"),pk=$("#p-contacts");
-  if(pc){pc.innerHTML=loadingHTML("Loading chats...");chatsSig=""}
-  if(pk){pk.innerHTML=loadingHTML("Loading contacts...");contactsSig=""}
-  startChatsListener(uid); /* network starts immediately; the cache is read at the same time */
-  hydrateP=Promise.all([LocalCache.get("users:"+uid),LocalCache.get("chats:"+uid),LocalCache.get("contacts:"+uid)]).then(function(r){
-    if(dataUid!==uid)return;
-    var u=r[0];
-    if(u&&typeof u==="object")Object.keys(u).forEach(function(k){
-      var e=u[k];
-      if(e&&typeof e.t==="number"&&(e.u===null||typeof e.u==="object")&&!userCache[k])userCache[k]=e;
-    });
-    if(chatDocs===null&&Array.isArray(r[1])&&r[1].length)chatDocs=r[1];
-    if(contactIds===null&&Array.isArray(r[2]))contactIds=r[2];
-    renderChats();renderContacts();
-  }).catch(function(e){console.error(e)});
-}
-function endData(clear){
-  stopChatsListener();clearTimeout(saveT);
-  dataUid=null;userCache={};chatDocs=null;chatsConfirmed=false;contactIds=null;contactsStamp=0;contactsLoading=null;
-  chatsErr="";contactsErr="";chatsSig="";contactsSig="";inflight={};hydrateP=null;
-  if(clear){
-    LocalCache.clearAll(); /* logout / invalid session: nothing of this account stays on the device */
-    var pc=$("#p-chats"),pk=$("#p-contacts");
-    if(pc)pc.innerHTML=loadingHTML("Loading chats...");
-    if(pk)pk.innerHTML=loadingHTML("Loading contacts...");
-  }
-}
 function loadChatList(){
   if(!currentUser||!db)return;
-  if(dataUid!==currentUser.uid)beginData(currentUser.uid);else renderChats();
-}
-function loadContacts(force){
-  if(!currentUser||!db)return;
-  if(dataUid!==currentUser.uid)beginData(currentUser.uid);
-  var uid=currentUser.uid;
-  renderContacts(); /* cached contacts show instantly */
-  if(!force&&contactsStamp&&Date.now()-contactsStamp<CONTACTS_TTL)return;
-  if(contactsLoading)return;
-  contactsLoading=db.collection("users").doc(uid).collection("contacts").orderBy("usernameLower").limit(100).get().then(function(snap){
-    if(dataUid!==uid)return;
-    contactIds=snap.docs.map(function(d){return d.id});
-    LocalCache.set("contacts:"+uid,contactIds);
-    return ensureUsers(contactIds,PEER_TTL).then(function(){
-      if(dataUid!==uid)return;
-      contactsStamp=Date.now();contactsErr="";renderContacts();
+  db.collection("chats").where("participants","array-contains",currentUser.uid).limit(50).get().then(function(snap){
+    var box=$("#p-chats");if(!box)return;
+    if(!snap.size){box.innerHTML='<div class="empty"><div class="badge">'+iconHTML("chat")+'</div><h4>No chats yet</h4><p>Your conversations will appear here. Search for a username to start chatting.</p><button class="btn" data-go="usersearch">Find Users</button></div>';icons(box);return;}
+    Promise.all(snap.docs.map(async function(d){var peerId=(d.data().participants||[]).find(function(id){return id!==currentUser.uid});if(!peerId)return null;var u=await db.collection("users").doc(peerId).get();return u.exists?{peer:u.data(),id:d.id}:null;})).then(function(rows){
+      rows=rows.filter(Boolean);box.innerHTML=rows.map(function(r){var av=r.peer.photo?'<img alt="" src="'+r.peer.photo+'">':esc((r.peer.displayName||r.peer.username).charAt(0).toUpperCase());return '<button class="row" data-peer="'+esc(r.peer.uid)+'" style="width:100%;text-align:left"><span class="av">'+av+'</span><span class="grow"><b>'+esc(r.peer.displayName||r.peer.username)+'</b><small style="display:block;color:#718078">@'+esc(r.peer.username)+'</small></span></button>'}).join("");
+      $$("[data-peer]",box).forEach(function(el){el.addEventListener("click",function(){var id=el.getAttribute("data-peer"),r=rows.find(function(x){return x.peer.uid===id});if(r)FirebaseService.openChat(r.peer)})});
     });
-  }).catch(function(e){
-    console.error(e);
-    if(contactIds===null){contactsErr=firebaseError(e);renderContacts()}
-  }).then(function(){contactsLoading=null});
+  }).catch(function(e){console.error(e);});
 }
-/* one click handler per list (instead of one per row, rebuilt on every load) */
-$("#p-chats").addEventListener("click",function(e){
-  var el=e.target.closest("[data-peer]");if(!el)return;
-  var en=userCache[el.getAttribute("data-peer")];
-  if(en&&en.u)FirebaseService.openChat(en.u);
-});
-$("#p-contacts").addEventListener("click",function(e){
-  var el=e.target.closest("[data-contact-chat]");if(!el)return;
-  var en=userCache[el.getAttribute("data-contact-chat")];
-  if(en&&en.u)FirebaseService.openChat(en.u);
-});
+function loadContacts(){
+  var box=$("#p-contacts");if(!box||!currentUser)return;
+  box.innerHTML='<div class="empty"><p>Loading contacts...</p></div>';
+  FirebaseService.getContacts().then(function(rows){
+    if(!rows.length){box.innerHTML='<div class="empty"><div class="badge">'+iconHTML("users")+'</div><h4>No contacts saved</h4><p>Search a registered username and add that person to your contacts.</p><button class="btn" data-go="usersearch">Find Contacts</button></div>';icons(box);return;}
+    box.innerHTML=rows.map(function(u){var av=u.photo?'<img alt="" src="'+u.photo+'">':esc((u.displayName||u.username).charAt(0).toUpperCase());return '<button class="row" data-contact-chat="'+esc(u.uid)+'" style="width:100%;text-align:left"><span class="av">'+av+'</span><span class="grow"><b>'+esc(u.displayName||u.username)+'</b><small style="display:block;color:#718078">@'+esc(u.username)+'</small></span><span class="val">Chat</span></button>'}).join("");
+    $$('[data-contact-chat]',box).forEach(function(el){el.addEventListener("click",function(){var id=el.getAttribute("data-contact-chat"),u=rows.find(function(x){return x.uid===id});if(u)FirebaseService.openChat(u)})});
+  }).catch(function(e){box.innerHTML='<p class="note">'+esc(firebaseError(e))+'</p>';});
+}
 var OFFMSG="Firebase is not ready. Check Authentication, Firestore and security rules.";
 
 /* ===== Navigation ===== */
@@ -1006,7 +806,7 @@ var SCREENS=[
 function openPreview(){
   openSheet("Preview screens",SCREENS.map(function(s){return {icon:s.icon,label:s.label,fn:function(){
     clearTimeout(splashTimer);hist.length=0;show(s.id);
-    if(s.id==="splash"){scheduleStart(900)}
+    if(s.id==="splash"){scheduleStart(1500)}
   }}}));
 }
 
@@ -1032,7 +832,7 @@ document.addEventListener("click",function(e){
 });
 
 /* ===== Splash -> Login ===== */
-scheduleStart(900);
+scheduleStart(1500);
 /* Safety net: if Firebase never answers, do not stay on the splash forever (a late valid session still opens Chats) */
 setTimeout(function(){if(cur==="splash"&&!authReady){authReady=true;decideStart()}},10000);
 
@@ -1082,7 +882,7 @@ $("#btnMenu").addEventListener("click",function(){
 function renderResults(q){
   var box=$("#uresults");
   if(!q){
-    box.innerHTML='<div class="badge">'+iconHTML("search")+'</div><h4>Find people</h4><p>Type a username to search for someone to chat with.</p>';
+    box.innerHTML='<div class="badge">'+iconHTML("search")+'</div><h4>Find people</h4><p>Enter the complete username to find that person. Partial username searches are disabled.</p>';
     icons(box);return;
   }
   FirebaseService.searchUsers(q).then(function(list){
