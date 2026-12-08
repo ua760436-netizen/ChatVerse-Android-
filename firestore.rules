@@ -27,7 +27,7 @@ service cloud.firestore {
         allow delete: if signedIn() && request.auth.uid == uid;
       }
 
-      // NEW: FCM device tokens. Only the owner can touch them.
+      // FCM device tokens. Only the owner can touch them.
       match /fcmTokens/{tokenId} {
         allow read: if signedIn() && request.auth.uid == uid;
         allow create, update: if signedIn() && request.auth.uid == uid
@@ -68,11 +68,48 @@ service cloud.firestore {
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 4000
           && request.resource.data.keys().hasOnly(['senderId','text','createdAt']);
-        allow update, delete: if false;
+        // Only the receiver may add delivery/read timestamps. Message text and sender are immutable.
+        allow update: if isChatMember(chatId)
+          && resource.data.senderId != request.auth.uid
+          && (
+            (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deliveredAt'])
+              && !('deliveredAt' in resource.data)
+              && request.resource.data.deliveredAt == request.time
+            )
+            ||
+            (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])
+              && 'deliveredAt' in resource.data
+              && !('readAt' in resource.data)
+              && request.resource.data.readAt == request.time
+            )
+            ||
+            (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deliveredAt','readAt'])
+              && !('deliveredAt' in resource.data)
+              && !('readAt' in resource.data)
+              && request.resource.data.deliveredAt == request.time
+              && request.resource.data.readAt == request.time
+            )
+          );
+        allow delete: if false;
+      }
+
+      // Per-user live typing state. A user can only write their own typing document.
+      match /typing/{uid} {
+        allow read: if isChatMember(chatId);
+        allow create, update: if isChatMember(chatId)
+          && request.auth.uid == uid
+          && request.resource.data.uid == uid
+          && request.resource.data.keys().hasOnly(['uid','isTyping','updatedAt'])
+          && request.resource.data.isTyping is bool
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isChatMember(chatId) && request.auth.uid == uid;
       }
     }
 
-    // NEW: used only by the Cloudflare Worker (admin access ignores rules) to avoid duplicate pushes.
+    // Used only by the Cloudflare Worker (admin access ignores rules) to avoid duplicate pushes.
     match /pushDeliveries/{deliveryId} {
       allow read, write: if false;
     }
