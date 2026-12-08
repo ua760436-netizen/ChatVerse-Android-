@@ -120,7 +120,7 @@ input,textarea{font-family:inherit;color:inherit}
 .msg-bubble{display:block;flex:0 1 auto;width:fit-content;max-width:82%;min-width:56px;height:auto;min-height:0;padding:9px 12px;border-radius:16px;overflow-wrap:anywhere;white-space:pre-wrap;box-shadow:0 1px 2px #0002;}
 .msg-bubble.mine{background:#d9f5de;border-top-right-radius:5px}
 .msg-bubble.theirs{background:#fff;border-top-left-radius:5px}
-.msg-time{display:block;text-align:right;color:#68766d;font-size:10px;margin-top:4px}
+.msg-time{display:block;text-align:right;color:#68766d;font-size:10px;margin-top:4px}.msg-status{display:inline-block;margin-left:5px;font-size:13px;font-weight:800;letter-spacing:-2px;color:#849087}.msg-status.read{color:#16a34a}.typing-live{color:#dfffe3!important;font-weight:700}
 .wall .empty .badge{background:#fffdf7;box-shadow:0 0 0 10px #ffffff66}
 .pending{display:none;flex-wrap:wrap;gap:6px;padding:8px 12px 0;background:#f7f5ef}
 .pending.has{display:flex}
@@ -392,7 +392,7 @@ input,textarea{font-family:inherit;color:inherit}
     </div>
     <div class="about">
       <svg class="logo"><use href="#logo"/></svg>
-      <div><b>ChatVerse</b><span>Version 1.0.0</span><small>Made with ❤️ for users</small></div>
+      <div><b>ChatVerse</b><span>Version 1.1.0</span><small>Made with ❤️ for users</small></div>
     </div>
   </div>
 </section>
@@ -482,7 +482,7 @@ var firebaseConfig={
   appId:"1:1069868535798:web:2410c6ce4edd7968d341d7",
   measurementId:"G-DDG9GHBCHM"
 };
-var auth=null,db=null,currentUser=null,currentProfile=null,activeChatId=null,activePeer=null,stopMessages=null;
+var auth=null,db=null,currentUser=null,currentProfile=null,activeChatId=null,activePeer=null,stopMessages=null,stopTyping=null,stopDeliveryChats=null,deliveryStops={},typingTimer=null,myTyping=false,lastTypingHeartbeat=0;
 function usernameEmail(u){return u.toLowerCase()+"@usmanchat.app"}
 function chatKey(a,b){return [a,b].sort().join("_")}
 var signingUp=false,authReady=false,splashMinDone=false;
@@ -505,11 +505,11 @@ async function onAuthChanged(user){
       }
     }catch(e){console.error(e);toast(firebaseError(e));}
     if(!signingUp&&(cur==="login"||cur==="signup"||cur==="splash"))root("chats");
-    loadProfile();loadChatList();
+    loadProfile();loadChatList();startDeliveryWatch();
     if(currentProfile&&currentProfile.username&&currentUser&&currentUser.uid===user.uid)PushService.start(user.uid);
   }else{
     PushService.reset();
-    currentProfile=null;activeChatId=null;activePeer=null;if(stopMessages){stopMessages();stopMessages=null;}
+    currentProfile=null;activeChatId=null;activePeer=null;if(stopMessages){stopMessages();stopMessages=null;}if(stopTyping){stopTyping();stopTyping=null;}stopDeliveryWatch();
     authReady=true;
     if(cur==="splash"){decideStart();}
     else if(!signingUp&&cur!=="login"&&cur!=="signup"){root("login");} /* session ended or became invalid */
@@ -581,17 +581,47 @@ var FirebaseService={
   },
   openChat:function(peer){
     if(!currentUser||!peer)return;
+    if(activeChatId&&myTyping)stopMyTyping(activeChatId);
+    if(stopMessages){stopMessages();stopMessages=null;}
+    if(stopTyping){stopTyping();stopTyping=null;}
     activePeer=peer;activeChatId=chatKey(currentUser.uid,peer.uid);
     $("#chat .hinfo b").textContent=peer.displayName||peer.username;
-    $("#chat .hinfo small").textContent="@"+peer.username;
+    var statusEl=$("#chat .hinfo small");
+    statusEl.textContent="@"+peer.username;statusEl.classList.remove("typing-live");
     var av=$("#chat .av");av.innerHTML=peer.photo?'<img alt="" src="'+peer.photo+'">':esc((peer.displayName||peer.username||"U").charAt(0).toUpperCase());
-    if(stopMessages)stopMessages();
-    var wall=$("#chat .wall");wall.innerHTML='<div class="empty"><p>Loading messages...</p></div>';
-    db.collection("chats").doc(activeChatId).set({participants:[currentUser.uid,peer.uid].sort(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(function(e){toast(firebaseError(e));});
-    var ref=db.collection("chats").doc(activeChatId).collection("messages").orderBy("createdAt","asc").limit(200);
+    var chatId=activeChatId,wall=$("#chat .wall");
+    wall.innerHTML='<div class="empty"><p>Loading messages...</p></div>';
+    db.collection("chats").doc(chatId).set({participants:[currentUser.uid,peer.uid].sort(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(function(e){toast(firebaseError(e));});
+    var typingRef=db.collection("chats").doc(chatId).collection("typing").doc(peer.uid);
+    stopTyping=typingRef.onSnapshot(function(s){
+      var d=s.exists?s.data():{};
+      var fresh=d.updatedAt&&d.updatedAt.toDate&&((Date.now()-d.updatedAt.toDate().getTime())<8000);
+      var isTyping=!!(d.isTyping&&fresh);
+      statusEl.textContent=isTyping?"typing…":"@"+peer.username;
+      statusEl.classList.toggle("typing-live",isTyping);
+    },function(e){console.error("typing listener",e)});
+    var ref=db.collection("chats").doc(chatId).collection("messages").orderBy("createdAt","asc").limit(200);
     stopMessages=ref.onSnapshot(function(snap){
       if(!snap.size){wall.innerHTML='<div class="empty"><div class="badge">'+iconHTML("chat")+'</div><h4>No messages yet</h4><p>Say hello and start your conversation.</p></div>';icons(wall);return;}
-      wall.innerHTML=snap.docs.map(function(d){var m=d.data(),mine=m.senderId===currentUser.uid;return '<div class="msg-row '+(mine?'mine':'theirs')+'"><div class="msg-bubble '+(mine?'mine':'theirs')+'"><div>'+esc(m.text||"")+'</div><small class="msg-time">'+(m.createdAt&&m.createdAt.toDate?m.createdAt.toDate().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):"Sending...")+'</small></div></div>'}).join("");
+      var receipts=(store("uc_settings")||{}).receipts!==false;
+      snap.docs.forEach(function(d){
+        var m=d.data();
+        if(m.senderId!==currentUser.uid){
+          var patch={};
+          if(!m.deliveredAt)patch.deliveredAt=firebase.firestore.FieldValue.serverTimestamp();
+          if(receipts&&!m.readAt)patch.readAt=firebase.firestore.FieldValue.serverTimestamp();
+          if(Object.keys(patch).length)d.ref.update(patch).catch(function(e){console.error("receipt update failed",e)});
+        }
+      });
+      wall.innerHTML=snap.docs.map(function(d){
+        var m=d.data(),mine=m.senderId===currentUser.uid;
+        var status="";
+        if(mine){
+          var mark=m.readAt?"✓✓":(m.deliveredAt?"✓✓":"✓");
+          status='<span class="msg-status'+(m.readAt?' read':'')+'" aria-label="'+(m.readAt?'Read':(m.deliveredAt?'Delivered':'Sent'))+'">'+mark+'</span>';
+        }
+        return '<div class="msg-row '+(mine?'mine':'theirs')+'"><div class="msg-bubble '+(mine?'mine':'theirs')+'"><div>'+esc(m.text||"")+'</div><small class="msg-time">'+(m.createdAt&&m.createdAt.toDate?m.createdAt.toDate().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):"Sending...")+status+'</small></div></div>';
+      }).join("");
       wall.scrollTop=wall.scrollHeight;
     },function(err){console.error(err);toast(firebaseError(err));});
     go("chat");
@@ -731,6 +761,65 @@ function firebaseError(e){
   if(c.indexOf("auth/weak-password")>=0)return "Choose a stronger password (at least 6 characters).";
   return (e&&e.message)||"Something went wrong. Please try again.";
 }
+/* ===== Delivery receipts: mark incoming messages delivered when this account is online ===== */
+function stopDeliveryWatch(){
+  if(stopDeliveryChats){stopDeliveryChats();stopDeliveryChats=null;}
+  Object.keys(deliveryStops).forEach(function(id){try{deliveryStops[id]()}catch(e){}});
+  deliveryStops={};
+}
+function startDeliveryWatch(){
+  stopDeliveryWatch();
+  if(!currentUser||!db)return;
+  var uid=currentUser.uid;
+  stopDeliveryChats=db.collection("chats").where("participants","array-contains",uid).limit(50).onSnapshot(function(snap){
+    var live={};
+    snap.docs.forEach(function(chatDoc){
+      var id=chatDoc.id;live[id]=true;
+      if(deliveryStops[id])return;
+      deliveryStops[id]=chatDoc.ref.collection("messages").orderBy("createdAt","desc").limit(20).onSnapshot(function(ms){
+        ms.docs.forEach(function(md){
+          var m=md.data();
+          if(id!==activeChatId&&m.senderId!==uid&&!m.deliveredAt){
+            md.ref.update({deliveredAt:firebase.firestore.FieldValue.serverTimestamp()}).catch(function(e){console.error("delivery receipt failed",e)});
+          }
+        });
+      },function(e){console.error("delivery watcher",e)});
+    });
+    Object.keys(deliveryStops).forEach(function(id){
+      if(!live[id]){try{deliveryStops[id]()}catch(e){}delete deliveryStops[id];}
+    });
+  },function(e){console.error("delivery chat watcher",e)});
+}
+function stopMyTyping(chatId){
+  clearTimeout(typingTimer);typingTimer=null;
+  var id=chatId||activeChatId,uid=currentUser&&currentUser.uid;
+  if(!id||!uid||!db){myTyping=false;return;}
+  var was=myTyping;myTyping=false;lastTypingHeartbeat=0;
+  if(was)db.collection("chats").doc(id).collection("typing").doc(uid).set({
+    uid:uid,isTyping:false,updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+  },{merge:true}).catch(function(e){console.error("typing stop failed",e)});
+}
+function handleTyping(){
+  if(!currentUser||!activeChatId||!db)return;
+  var enabled=(store("uc_settings")||{}).typing!==false;
+  var hasText=!!$("#msg").value.trim();
+  if(!enabled||!hasText){stopMyTyping();return;}
+  var uid=currentUser.uid,id=activeChatId;
+  if(!myTyping){
+    myTyping=true;lastTypingHeartbeat=Date.now();
+    db.collection("chats").doc(id).collection("typing").doc(uid).set({
+      uid:uid,isTyping:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+    },{merge:true}).catch(function(e){console.error("typing start failed",e);myTyping=false});
+  }else if(Date.now()-lastTypingHeartbeat>4000){
+    lastTypingHeartbeat=Date.now();
+    db.collection("chats").doc(id).collection("typing").doc(uid).set({
+      uid:uid,isTyping:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+    },{merge:true}).catch(function(e){console.error("typing heartbeat failed",e)});
+  }
+  clearTimeout(typingTimer);
+  typingTimer=setTimeout(function(){stopMyTyping()},3000);
+}
+
 function loadChatList(){
   if(!currentUser||!db)return;
   db.collection("chats").where("participants","array-contains",currentUser.uid).limit(50).get().then(function(snap){
@@ -901,8 +990,11 @@ var EMO=["😀","😂","😍","😊","👍","🙏","❤️","🔥","🎉","😢"
 (function(){var h="";EMO.forEach(function(e){h+='<button type="button" data-e="'+e+'">'+e+'</button>'});$("#emojis").innerHTML=h})();
 $("#emojis").addEventListener("click",function(e){var b=e.target.closest("[data-e]");if(!b)return;var i=$("#msg");i.value+=b.getAttribute("data-e");i.focus()});
 $("#btnEmoji").addEventListener("click",function(){$("#emojis").classList.toggle("open")});
-function sendMsg(){var t=$("#msg").value.trim();if(!t)return;FirebaseService.sendMessage(activeChatId,t,[]).then(function(){$("#msg").value=""}).catch(function(e){toast(firebaseError(e))})}
+function sendMsg(){var t=$("#msg").value.trim();if(!t)return;stopMyTyping();FirebaseService.sendMessage(activeChatId,t,[]).then(function(){$("#msg").value=""}).catch(function(e){toast(firebaseError(e))})}
 $("#btnSend").addEventListener("click",sendMsg);
+$("#msg").addEventListener("input",handleTyping);
+$("#msg").addEventListener("blur",function(){stopMyTyping()});
+document.addEventListener("visibilitychange",function(){if(document.hidden)stopMyTyping()});
 $("#msg").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();sendMsg()}});
 $("#chatMore").addEventListener("click",function(){
   openSheet("Conversation",[
@@ -976,7 +1068,7 @@ var DETAILS={
     return '<div class="card" style="margin-top:0"><div class="note"><b>Getting started</b><br>Create an account, search a username and start chatting. ChatVerse is built for messaging.</div></div><p class="note">Support contact details will be added in a future update.</p>';
   }},
   about:{t:"About ChatVerse",h:function(){
-    return '<div class="about" style="margin-top:0"><svg class="logo"><use href="#logo"/></svg><div><b>ChatVerse</b><span>Version 1.0.0</span><small>Connect • Chat</small></div></div><div class="card"><div class="row"><span class="grow">Backend</span><span class="val">Not connected</span></div><div class="row"><span class="grow">Messaging only</span><span class="val">No calls</span></div></div>';
+    return '<div class="about" style="margin-top:0"><svg class="logo"><use href="#logo"/></svg><div><b>ChatVerse</b><span>Version 1.1.0</span><small>Connect • Chat</small></div></div><div class="card"><div class="row"><span class="grow">Backend</span><span class="val">Not connected</span></div><div class="row"><span class="grow">Messaging only</span><span class="val">No calls</span></div></div>';
   }},
   changepw:{t:"Change Password",h:function(){
     return '<form class="form" id="pwForm" novalidate style="margin-top:6px"><label class="field"><i class="ic" data-i="lock"></i><input id="pwOld" type="password" placeholder="Current password" autocomplete="current-password"></label><label class="field"><i class="ic" data-i="lock"></i><input id="pwNew" type="password" placeholder="New password" autocomplete="new-password"></label><label class="field"><i class="ic" data-i="lock"></i><input id="pwNew2" type="password" placeholder="Confirm new password" autocomplete="new-password"></label><div class="err" id="pwErr"></div><button class="btn" type="submit">Update Password</button></form>';
