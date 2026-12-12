@@ -230,10 +230,10 @@ input,textarea{font-family:inherit;color:inherit}
 <!-- 1. SPLASH -->
 <section class="screen active" id="splash">
   <svg class="logo"><use href="#logo"/></svg>
-  <h1 class="brand">Usman <span>Chat</span></h1>
+  <h1 class="brand">ChatVerse</h1>
   <div class="tag">Connect • Chat</div>
   <div class="spin"></div>
-  <small>Loading...</small>
+  <small>Loading ChatVerse...</small>
   <svg class="wave" viewBox="0 0 400 110" preserveAspectRatio="none"><path d="M0 60C100 10 230 110 400 30V110H0z" fill="#2fe34a" opacity=".35"/><path d="M0 85C120 40 270 120 400 65V110H0z" fill="#1aa32a"/></svg>
 </section>
 
@@ -241,7 +241,7 @@ input,textarea{font-family:inherit;color:inherit}
 <section class="screen" id="login">
   <div class="auth">
     <svg class="logo"><use href="#logo"/></svg>
-    <h1 class="brand">Usman <span>Chat</span></h1>
+    <h1 class="brand">ChatVerse</h1>
     <h3>Welcome Back!</h3>
     <p class="sub">Login to continue</p>
     <form class="form" id="loginForm" novalidate>
@@ -261,7 +261,7 @@ input,textarea{font-family:inherit;color:inherit}
 <section class="screen" id="signup">
   <div class="auth">
     <svg class="logo"><use href="#logo"/></svg>
-    <h1 class="brand">Usman <span>Chat</span></h1>
+    <h1 class="brand">ChatVerse</h1>
     <h3>Create Account</h3>
     <p class="sub">Join our community</p>
     <form class="form" id="signupForm" novalidate>
@@ -483,6 +483,9 @@ var firebaseConfig={
   measurementId:"G-DDG9GHBCHM"
 };
 var auth=null,db=null,currentUser=null,currentProfile=null,activeChatId=null,activePeer=null,stopMessages=null,stopTyping=null,stopDeliveryChats=null,deliveryStops={},typingTimer=null,myTyping=false,lastTypingHeartbeat=0;
+/* Small in-memory profile cache avoids downloading the same contact profile repeatedly. */
+var profileCache=Object.create(null),activeChatReady=Promise.resolve(),contactsCache=null,contactsCacheAt=0;
+function cacheProfile(u){if(u&&u.uid)profileCache[u.uid]=u;return u;}
 function usernameEmail(u){return u.toLowerCase()+"@usmanchat.app"}
 function chatKey(a,b){return [a,b].sort().join("_")}
 var signingUp=false,authReady=false,splashMinDone=false;
@@ -494,6 +497,7 @@ async function onAuthChanged(user){
     try{
       var d=await db.collection("users").doc(user.uid).get();
       currentProfile=d.exists?d.data():{};
+      cacheProfile(currentProfile);
       var fallback=(user.email||"").split("@")[0].toLowerCase();
       if(!currentProfile.username && fallback){
         var reg=await db.collection("usernames").doc(fallback).get();
@@ -509,7 +513,7 @@ async function onAuthChanged(user){
     if(currentProfile&&currentProfile.username&&currentUser&&currentUser.uid===user.uid)PushService.start(user.uid);
   }else{
     PushService.reset();
-    currentProfile=null;activeChatId=null;activePeer=null;if(stopMessages){stopMessages();stopMessages=null;}if(stopTyping){stopTyping();stopTyping=null;}stopDeliveryWatch();
+    currentProfile=null;profileCache=Object.create(null);contactsCache=null;contactsCacheAt=0;activeChatReady=Promise.resolve();activeChatId=null;activePeer=null;if(stopMessages){stopMessages();stopMessages=null;}if(stopTyping){stopTyping();stopTyping=null;}stopDeliveryWatch();
     authReady=true;
     if(cur==="splash"){decideStart();}
     else if(!signingUp&&cur!=="login"&&cur!=="signup"){root("login");} /* session ended or became invalid */
@@ -567,17 +571,23 @@ var FirebaseService={
   saveContact:async function(peer){
     if(!currentUser||!peer||!peer.uid)throw new Error("NO_USER");
     await db.collection("users").doc(currentUser.uid).collection("contacts").doc(peer.uid).set({uid:peer.uid,username:peer.username,usernameLower:peer.usernameLower||peer.username.toLowerCase(),createdAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+    cacheProfile(peer);contactsCache=null;contactsCacheAt=0;
   },
   getContacts:async function(){
     if(!currentUser)return [];
+    if(contactsCache&&Date.now()-contactsCacheAt<30000)return contactsCache;
     var snap=await db.collection("users").doc(currentUser.uid).collection("contacts").orderBy("usernameLower").limit(100).get();
-    var rows=await Promise.all(snap.docs.map(async function(d){var u=await db.collection("users").doc(d.id).get();return u.exists?u.data():null;}));
-    return rows.filter(Boolean);
+    var rows=await Promise.all(snap.docs.map(async function(d){
+      if(profileCache[d.id])return profileCache[d.id];
+      var u=await db.collection("users").doc(d.id).get();
+      return u.exists?cacheProfile(u.data()):null;
+    }));
+    contactsCache=rows.filter(Boolean);contactsCacheAt=Date.now();return contactsCache;
   },
   updateProfile:async function(data){
     if(!currentUser)throw new Error("NOT_SIGNED_IN");
     await db.collection("users").doc(currentUser.uid).update(data);
-    currentProfile=Object.assign({},currentProfile||{},data);
+    currentProfile=Object.assign({},currentProfile||{},data);cacheProfile(currentProfile);
   },
   openChat:function(peer){
     if(!currentUser||!peer)return;
@@ -591,7 +601,9 @@ var FirebaseService={
     var av=$("#chat .av");av.innerHTML=peer.photo?'<img alt="" src="'+peer.photo+'">':esc((peer.displayName||peer.username||"U").charAt(0).toUpperCase());
     var chatId=activeChatId,wall=$("#chat .wall");
     wall.innerHTML='<div class="empty"><p>Loading messages...</p></div>';
-    db.collection("chats").doc(chatId).set({participants:[currentUser.uid,peer.uid].sort(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(function(e){toast(firebaseError(e));});
+    /* Create/confirm the chat once when opening it; sends no longer repeat this write. */
+    activeChatReady=db.collection("chats").doc(chatId).set({participants:[currentUser.uid,peer.uid].sort(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+    activeChatReady.catch(function(e){toast(firebaseError(e));});
     var typingRef=db.collection("chats").doc(chatId).collection("typing").doc(peer.uid);
     stopTyping=typingRef.onSnapshot(function(s){
       var d=s.exists?s.data():{};
@@ -600,7 +612,8 @@ var FirebaseService={
       statusEl.textContent=isTyping?"typing…":"@"+peer.username;
       statusEl.classList.toggle("typing-live",isTyping);
     },function(e){console.error("typing listener",e)});
-    var ref=db.collection("chats").doc(chatId).collection("messages").orderBy("createdAt","asc").limit(200);
+    /* Keep the active window bounded so every snapshot redraw stays light on phones. */
+    var ref=db.collection("chats").doc(chatId).collection("messages").orderBy("createdAt","asc").limit(100);
     stopMessages=ref.onSnapshot(function(snap){
       if(!snap.size){wall.innerHTML='<div class="empty"><div class="badge">'+iconHTML("chat")+'</div><h4>No messages yet</h4><p>Say hello and start your conversation.</p></div>';icons(wall);return;}
       var receipts=(store("uc_settings")||{}).receipts!==false;
@@ -626,13 +639,17 @@ var FirebaseService={
     },function(err){console.error(err);toast(firebaseError(err));});
     go("chat");
   },
-  sendMessage:async function(chatId,text,files){
-    if(!currentUser||!activeChatId||!activePeer)throw new Error("NO_CHAT");
-    if(files&&files.length)throw new Error("TEXT_ONLY_FOR_NOW");
-    await db.collection("chats").doc(activeChatId).set({participants:[currentUser.uid,activePeer.uid].sort(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
-    var cid=activeChatId;
-    var mref=await db.collection("chats").doc(cid).collection("messages").add({text:text,senderId:currentUser.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-    PushService.notify(cid,mref.id).catch(function(e){console.error("push notify failed",e)});
+  sendMessage:function(chatId,text,files){
+    if(!currentUser||!activeChatId||!activePeer) return Promise.reject(new Error("NO_CHAT"));
+    if(files&&files.length) return Promise.reject(new Error("TEXT_ONLY_FOR_NOW"));
+    var cid=activeChatId,uid=currentUser.uid;
+    /* Wait only for the one-time chat setup, then write the message directly. */
+    return activeChatReady.then(function(){
+      return db.collection("chats").doc(cid).collection("messages").add({text:text,senderId:uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+    }).then(function(mref){
+      PushService.notify(cid,mref.id).catch(function(e){console.error("push notify failed",e)});
+      return mref;
+    });
   },
   changePassword:function(a,b){
     var cred=firebase.auth.EmailAuthProvider.credential(currentUser.email,a);
@@ -771,12 +788,13 @@ function startDeliveryWatch(){
   stopDeliveryWatch();
   if(!currentUser||!db)return;
   var uid=currentUser.uid;
-  stopDeliveryChats=db.collection("chats").where("participants","array-contains",uid).limit(50).onSnapshot(function(snap){
+  /* A small recent-chat watch is enough for background delivery receipts; avoid 50 listeners. */
+  stopDeliveryChats=db.collection("chats").where("participants","array-contains",uid).limit(20).onSnapshot(function(snap){
     var live={};
     snap.docs.forEach(function(chatDoc){
       var id=chatDoc.id;live[id]=true;
       if(deliveryStops[id])return;
-      deliveryStops[id]=chatDoc.ref.collection("messages").orderBy("createdAt","desc").limit(20).onSnapshot(function(ms){
+      deliveryStops[id]=chatDoc.ref.collection("messages").orderBy("createdAt","desc").limit(10).onSnapshot(function(ms){
         ms.docs.forEach(function(md){
           var m=md.data();
           if(id!==activeChatId&&m.senderId!==uid&&!m.deliveredAt){
@@ -822,10 +840,15 @@ function handleTyping(){
 
 function loadChatList(){
   if(!currentUser||!db)return;
-  db.collection("chats").where("participants","array-contains",currentUser.uid).limit(50).get().then(function(snap){
-    var box=$("#p-chats");if(!box)return;
+  var uid=currentUser.uid;
+  db.collection("chats").where("participants","array-contains",uid).limit(30).get().then(function(snap){
+    var box=$("#p-chats");if(!box||!currentUser||currentUser.uid!==uid)return;
     if(!snap.size){box.innerHTML='<div class="empty"><div class="badge">'+iconHTML("chat")+'</div><h4>No chats yet</h4><p>Your conversations will appear here. Search for a username to start chatting.</p><button class="btn" data-go="usersearch">Find Users</button></div>';icons(box);return;}
-    Promise.all(snap.docs.map(async function(d){var peerId=(d.data().participants||[]).find(function(id){return id!==currentUser.uid});if(!peerId)return null;var u=await db.collection("users").doc(peerId).get();return u.exists?{peer:u.data(),id:d.id}:null;})).then(function(rows){
+    Promise.all(snap.docs.map(async function(d){
+      var peerId=(d.data().participants||[]).find(function(id){return id!==uid});if(!peerId)return null;
+      if(profileCache[peerId])return {peer:profileCache[peerId],id:d.id};
+      var u=await db.collection("users").doc(peerId).get();return u.exists?{peer:cacheProfile(u.data()),id:d.id}:null;
+    })).then(function(rows){
       rows=rows.filter(Boolean);box.innerHTML=rows.map(function(r){var av=r.peer.photo?'<img alt="" src="'+r.peer.photo+'">':esc((r.peer.displayName||r.peer.username).charAt(0).toUpperCase());return '<button class="row" data-peer="'+esc(r.peer.uid)+'" style="width:100%;text-align:left"><span class="av">'+av+'</span><span class="grow"><b>'+esc(r.peer.displayName||r.peer.username)+'</b><small style="display:block;color:#718078">@'+esc(r.peer.username)+'</small></span></button>'}).join("");
       $$("[data-peer]",box).forEach(function(el){el.addEventListener("click",function(){var id=el.getAttribute("data-peer"),r=rows.find(function(x){return x.peer.uid===id});if(r)FirebaseService.openChat(r.peer)})});
     });
@@ -833,12 +856,16 @@ function loadChatList(){
 }
 function loadContacts(){
   var box=$("#p-contacts");if(!box||!currentUser)return;
+  var uid=currentUser.uid;
+  if(contactsCache&&Date.now()-contactsCacheAt<30000){renderContactRows(contactsCache);return;}
   box.innerHTML='<div class="empty"><p>Loading contacts...</p></div>';
-  FirebaseService.getContacts().then(function(rows){
+  FirebaseService.getContacts().then(function(rows){if(!currentUser||currentUser.uid!==uid)return;renderContactRows(rows);}).catch(function(e){box.innerHTML='<p class="note">'+esc(firebaseError(e))+'</p>';});
+}
+function renderContactRows(rows){
+  var box=$("#p-contacts");if(!box)return;
     if(!rows.length){box.innerHTML='<div class="empty"><div class="badge">'+iconHTML("users")+'</div><h4>No contacts saved</h4><p>Search a registered username and add that person to your contacts.</p><button class="btn" data-go="usersearch">Find Contacts</button></div>';icons(box);return;}
     box.innerHTML=rows.map(function(u){var av=u.photo?'<img alt="" src="'+u.photo+'">':esc((u.displayName||u.username).charAt(0).toUpperCase());return '<button class="row" data-contact-chat="'+esc(u.uid)+'" style="width:100%;text-align:left"><span class="av">'+av+'</span><span class="grow"><b>'+esc(u.displayName||u.username)+'</b><small style="display:block;color:#718078">@'+esc(u.username)+'</small></span><span class="val">Chat</span></button>'}).join("");
     $$('[data-contact-chat]',box).forEach(function(el){el.addEventListener("click",function(){var id=el.getAttribute("data-contact-chat"),u=rows.find(function(x){return x.uid===id});if(u)FirebaseService.openChat(u)})});
-  }).catch(function(e){box.innerHTML='<p class="note">'+esc(firebaseError(e))+'</p>';});
 }
 var OFFMSG="Firebase is not ready. Check Authentication, Firestore and security rules.";
 
@@ -990,7 +1017,14 @@ var EMO=["😀","😂","😍","😊","👍","🙏","❤️","🔥","🎉","😢"
 (function(){var h="";EMO.forEach(function(e){h+='<button type="button" data-e="'+e+'">'+e+'</button>'});$("#emojis").innerHTML=h})();
 $("#emojis").addEventListener("click",function(e){var b=e.target.closest("[data-e]");if(!b)return;var i=$("#msg");i.value+=b.getAttribute("data-e");i.focus()});
 $("#btnEmoji").addEventListener("click",function(){$("#emojis").classList.toggle("open")});
-function sendMsg(){var t=$("#msg").value.trim();if(!t)return;stopMyTyping();FirebaseService.sendMessage(activeChatId,t,[]).then(function(){$("#msg").value=""}).catch(function(e){toast(firebaseError(e))})}
+function sendMsg(){
+  var input=$("#msg"),t=input.value.trim();if(!t)return;
+  stopMyTyping();input.value=""; /* Clear instantly; Firestore's local snapshot shows the pending bubble. */
+  FirebaseService.sendMessage(activeChatId,t,[]).catch(function(e){
+    if(!input.value)input.value=t;
+    toast(firebaseError(e));
+  });
+}
 $("#btnSend").addEventListener("click",sendMsg);
 $("#msg").addEventListener("input",handleTyping);
 $("#msg").addEventListener("blur",function(){stopMyTyping()});
